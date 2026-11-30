@@ -8,7 +8,6 @@ django-stubs==6.1.2
 djangorestframework==3.18.3
 djangorestframework-stubs==3.18.2
 djangorestframework_simplejwt==5.5.1
-dotenv==0.9.9
 drf-spectacular==0.29.0
 idna==3.20
 inflection==0.5.1

@@ -95,11 +95,8 @@ class AuthenticationService:
         carpeta = ""
         foto = ""
         try:
-            from django.db.models import Q
             from apps.empleados.models import Empleado
-            empleado = Empleado.objects.filter(
-                Q(cedula=user.username) | Q(id=user.id)
-            ).first()
+            empleado = Empleado.objects.filter(cedula=user.username).first()
             if empleado:
                 area = empleado.area or ""
                 carpeta = empleado.carpeta or ""
@@ -129,6 +126,12 @@ class AuthenticationService:
         except Exception:
             pass
 
+        requires_password_change = False
+        try:
+            requires_password_change = bool(user.check_password(user.username))
+        except Exception:
+            pass
+
         return {
             "id": user.id,
             "username": user.username,
@@ -140,6 +143,7 @@ class AuthenticationService:
             "carpeta": carpeta,
             "foto": foto,
             "permisos": permisos,
+            "requires_password_change": requires_password_change,
         }
 
 
@@ -320,14 +324,16 @@ class AuthenticationService:
             connections['default'].ensure_connection()
             db_default_status = "connected"
         except Exception as e:
-            db_default_status = f"error: {str(e)}"
+            security_logger.error(f"Health check default DB failed: {str(e)}")
+            db_default_status = "error: database_unavailable"
 
         try:
             # Verificar conexión a base de datos azul
             connections['azul'].ensure_connection()
             db_azul_status = "connected"
         except Exception as e:
-            db_azul_status = f"error: {str(e)}"
+            security_logger.error(f"Health check azul DB failed: {str(e)}")
+            db_azul_status = "error: database_unavailable"
 
         databases = {
             "default": db_default_status,

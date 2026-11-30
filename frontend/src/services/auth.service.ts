@@ -11,6 +11,7 @@ export type AuthUser = {
   area?: string;
   carpeta?: string;
   permisos?: string[];
+  requires_password_change?: boolean;
 };
 
 export type LoginPayload = {

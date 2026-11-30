@@ -53,8 +53,11 @@ ALLOWED_HOSTS = [
     '192.168.79.11', 
     '127.0.0.1', 
     'localhost',
-    '.trycloudflare.com',
 ]
+
+env_allowed_hosts = os.environ.get('ALLOWED_HOSTS', '').strip()
+if env_allowed_hosts:
+    ALLOWED_HOSTS.extend([h.strip() for h in env_allowed_hosts.split(',') if h.strip()])
 
 # CORS: Solo permitir orígenes específicos (whitelist)
 CORS_ALLOW_ALL_ORIGINS = False  # ✅ Seguridad mejorada
@@ -67,9 +70,7 @@ CORS_ALLOWED_ORIGINS = [
     "https://www.frontend.cincosas.com",
 ]
 
-CORS_ALLOWED_ORIGIN_REGEXES = [
-    r"^https:\/\/.*\.trycloudflare\.com$",
-]
+CORS_ALLOWED_ORIGIN_REGEXES = []
 
 CORS_EXPOSE_HEADERS = [
     "Content-Disposition",
@@ -80,22 +81,23 @@ CSRF_TRUSTED_ORIGINS = [
     "http://127.0.0.1:3000",
     "https://frontend.cincosas.com",
     "https://www.frontend.cincosas.com",
-    "https://*.trycloudflare.com",
 ]
 
-# Configuración de proxy y SSL para túneles (Cloudflare) y reverse proxies
+# Configuración de proxy y SSL para túneles y reverse proxies
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 USE_X_FORWARDED_HOST = True
 
-# Permitir orígenes de túneles en modo desarrollo para pruebas externas
+# Permitir orígenes de túneles únicamente en modo desarrollo para pruebas externas
 if DEBUG:
-    ALLOWED_HOSTS.extend(['.devtunnels.ms', '.ngrok-free.app', '.loca.lt', '*'])
+    ALLOWED_HOSTS.extend(['.trycloudflare.com', '.devtunnels.ms', '.ngrok-free.app', '.loca.lt', '*'])
     CORS_ALLOWED_ORIGIN_REGEXES = [
+        r"^https:\/\/.*\.trycloudflare\.com$",
         r"^https://.*\.devtunnels\.ms$",
         r"^https://.*\.ngrok-free\.app$",
         r"^https://.*\.loca\.lt$",
     ]
     CSRF_TRUSTED_ORIGINS.extend([
+        "https://*.trycloudflare.com",
         "https://*.devtunnels.ms",
         "https://*.ngrok-free.app",
         "https://*.loca.lt",
@@ -190,6 +192,7 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_THROTTLE_RATES": {
         "password_change": "5/min",
+        "login": "5/min",
     },
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
     "EXCEPTION_HANDLER": "apps.common.exceptions.custom_exception_handler",
@@ -459,3 +462,59 @@ NOTIFICACION_PRACTICAS_SENA_TO = _parse_email_list(
 )
 
 
+# SharePoint Incidentes - Catálogo de archivos Excel
+SHAREPOINT_INCIDENTES_CACHE_TTL_SECONDS = int(
+    os.environ.get('SHAREPOINT_INCIDENTES_CACHE_TTL_SECONDS', '300')
+)
+SHAREPOINT_INCIDENTES_STALE_TTL_SECONDS = int(
+    os.environ.get('SHAREPOINT_INCIDENTES_STALE_TTL_SECONDS', '86400')
+)
+SHAREPOINT_INCIDENTES_REFRESH_COOLDOWN_SECONDS = int(
+    os.environ.get('SHAREPOINT_INCIDENTES_REFRESH_COOLDOWN_SECONDS', '60')
+)
+
+
+def _build_sharepoint_incidente_source(
+    key: str,
+    prefix: str,
+    default_label: str,
+    default_file_name: str = '',
+    default_sheet_name: str = 'BACKLOG',
+    default_table_name: str = 'INFO_4',
+) -> dict:
+    file_url = os.environ.get(f'{prefix}_FILE_URL', '').strip()
+    site_url = os.environ.get(f'{prefix}_SITE_URL', '').strip()
+    file_name = os.environ.get(f'{prefix}_FILE_NAME', default_file_name).strip()
+    sheet_name = os.environ.get(f'{prefix}_SHEET_NAME', default_sheet_name).strip()
+    table_name = os.environ.get(f'{prefix}_TABLE_NAME', default_table_name).strip()
+    label = os.environ.get(f'{prefix}_LABEL', default_label).strip() or default_label
+    return {
+        'key': key,
+        'label': label,
+        'file_url': file_url,
+        'site_url': site_url,
+        'file_name': file_name,
+        'sheet_name': sheet_name,
+        'table_name': table_name,
+        'habilitado': bool(file_url or (site_url and file_name)),
+    }
+
+
+SHAREPOINT_INCIDENTES_FUENTES = {
+    'back_mtto_2026': _build_sharepoint_incidente_source(
+        key='back_mtto_2026',
+        prefix='SHAREPOINT_INCIDENTES_1',
+        default_label='BACK_MTTO_INFO_2026',
+        default_file_name='BACK_MTTO_INFO_2026.xlsx',
+        default_sheet_name='BACKLOG',
+        default_table_name='INFO_4',
+    ),
+    'archivo_2': _build_sharepoint_incidente_source(
+        key='archivo_2',
+        prefix='SHAREPOINT_INCIDENTES_2',
+        default_label='Segundo Archivo (Pendiente)',
+        default_file_name='',
+        default_sheet_name='BACKLOG',
+        default_table_name='INFO_4',
+    ),
+}
