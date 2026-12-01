@@ -90,6 +90,12 @@ class EmpleadoPerfil(models.Model):
             ("solicitar_traslado", "Puede emitir solicitudes de traslado de área y carpeta"),
             ("aprobar_traslado", "Puede aprobar o rechazar solicitudes de traslado (GH)"),
             ("importar_conciliacion", "Puede importar archivos de conciliación SIIGO y SSFF"),
+            ("ver_certificado_arl", "Puede visualizar certificados de ARL"),
+            ("editar_certificado_arl", "Puede cargar, reemplazar y eliminar certificados de ARL"),
+            ("desactivar_empleado", "Puede retirar/desactivar colaboradores"),
+            ("reactivar_empleado", "Puede reactivar colaboradores"),
+            ("restablecer_contrasena", "Puede restablecer contraseñas de acceso de colaboradores"),
+            ("asignar_placa", "Puede asignar placa, medio de transporte y conducción de vehículos"),
         ]
 
     def __str__(self):

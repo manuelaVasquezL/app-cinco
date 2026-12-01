@@ -408,6 +408,7 @@ export interface EmpleadoPerfilCompleto {
   documentos_adjuntos?: EmpleadoDocumentoAdjunto[];
   comprobantes_dotacion?: EmpleadoDotacionComprobante[];
   puede_ver_documento_identidad?: boolean;
+  puede_ver_certificado_arl?: boolean;
 
   // Métricas
   dias_en_empresa?: number;

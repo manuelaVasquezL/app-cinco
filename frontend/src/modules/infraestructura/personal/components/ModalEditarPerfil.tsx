@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { EmpleadoPerfilCompleto, EmpleadoDocumentoAdjunto, AreasCarpetasResponse } from "@/types/empleado";
 import { personalService } from "../services/personalService";
 import { usePersonalStore } from "../store/usePersonalStore";
+import { usePermissions } from "@/hooks/usePermissions";
 import { SearchableSupervisorSelect } from "./SearchableSupervisorSelect";
 
 interface Props {
@@ -118,6 +119,9 @@ export const ModalEditarPerfil: React.FC<Props> = ({
   onSuccess,
 }) => {
   const { fetchEmpleadoDetail, updateLocalItem, supervisores, fetchSupervisores } = usePersonalStore();
+  const { can, PERMISOS } = usePermissions();
+  const puedeEditarArl = can(PERMISOS.EMPLEADOS_EDITAR_CERTIFICADO_ARL);
+  const puedeAsignarPlaca = can(PERMISOS.EMPLEADOS_ASIGNAR_PLACA);
   const [activeTab, setActiveTab] = useState<"laboral" | "contacto" | "sst" | "dotacion" | "movilidad">(seccionInicial);
 
   React.useEffect(() => {
@@ -422,6 +426,17 @@ export const ModalEditarPerfil: React.FC<Props> = ({
       next.delete(tipo);
       return next;
     });
+  };
+
+  const handleVerArl = async () => {
+    try {
+      const url = await personalService.verDocumentoArl(empleado.id);
+      window.open(url, "_blank");
+    } catch (error: any) {
+      toast.error(
+        error?.response?.data?.error || "No tienes autorización para consultar el certificado de ARL."
+      );
+    }
   };
 
   // Limpieza de URLs blob al desmontar o cerrar el componente
@@ -1927,7 +1942,9 @@ export const ModalEditarPerfil: React.FC<Props> = ({
                   <select
                     value={arl}
                     onChange={(e) => setArl(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                    disabled={!puedeEditarArl}
+                    title={!puedeEditarArl ? "Solo SST, Gestión Humana o Programación / TI pueden modificar la ARL" : undefined}
+                    className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800 focus:border-brand-500 focus:outline-hidden disabled:opacity-60 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                   >
                     {ARL_COLOMBIA.map((a) => (
                       <option key={a} value={a}>{a}</option>
@@ -2431,15 +2448,19 @@ export const ModalEditarPerfil: React.FC<Props> = ({
                             </button>
                           ) : certificadoArlUrl ? (
                             <>
-                              <a
-                                href={getMediaUrl(certificadoArlUrl)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-200 bg-gray-50 px-2 text-2xs font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-650 dark:bg-gray-700 dark:text-gray-200 whitespace-nowrap"
-                              >
-                                <ExternalLink className="h-3 w-3" />
-                                <span>Ver</span>
-                              </a>
+                              {(empleado.puede_ver_certificado_arl ??
+                                documentosAdjuntos.find(
+                                  (d) => d.tipo_documento === "CERTIFICADO_ARL" || d.tipo_documento === "ARL"
+                                )?.tiene_permiso ?? false) && (
+                                <button
+                                  type="button"
+                                  onClick={handleVerArl}
+                                  className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-200 bg-gray-50 px-2 text-2xs font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-650 dark:bg-gray-700 dark:text-gray-200 whitespace-nowrap"
+                                >
+                                  <ExternalLink className="h-3 w-3" />
+                                  <span>Ver</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleMarkForDeletion("CERTIFICADO_ARL")}
@@ -2464,20 +2485,22 @@ export const ModalEditarPerfil: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => fileInputArlRef.current?.click()}
-                      className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3 text-xs font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-750"
-                    >
-                      <Upload className="h-3.5 w-3.5 text-brand-500" />
-                      <span>
-                        {pendingFiles["CERTIFICADO_ARL"]
-                          ? "Cambiar archivo seleccionado"
-                          : certificadoArlUrl && !pendingDeletions.has("CERTIFICADO_ARL")
-                          ? "Reemplazar Soporte ARL"
-                          : "Subir Certificado ARL (PDF)"}
-                      </span>
-                    </button>
+                    {puedeEditarArl && (
+                      <button
+                        type="button"
+                        onClick={() => fileInputArlRef.current?.click()}
+                        className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3 text-xs font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-750"
+                      >
+                        <Upload className="h-3.5 w-3.5 text-brand-500" />
+                        <span>
+                          {pendingFiles["CERTIFICADO_ARL"]
+                            ? "Cambiar archivo seleccionado"
+                            : certificadoArlUrl && !pendingDeletions.has("CERTIFICADO_ARL")
+                            ? "Reemplazar Soporte ARL"
+                            : "Subir Certificado ARL (PDF)"}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2657,7 +2680,8 @@ export const ModalEditarPerfil: React.FC<Props> = ({
                       id="sabeConducir"
                       checked={sabeConducir}
                       onChange={(e) => setSabeConducir(e.target.checked)}
-                      className="h-4 w-4 rounded-sm border-gray-300 text-brand-600 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-700"
+                      disabled={!puedeAsignarPlaca}
+                      className="h-4 w-4 rounded-sm border-gray-300 text-brand-600 focus:ring-brand-500 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700"
                     />
                     <label htmlFor="sabeConducir" className="text-xs font-medium text-gray-800 dark:text-gray-200 cursor-pointer">
                       ¿El colaborador posee habilidad y autorización para conducir vehículos?
@@ -2672,7 +2696,8 @@ export const ModalEditarPerfil: React.FC<Props> = ({
                     <select
                       value={medioTransporte}
                       onChange={(e) => setMedioTransporte(e.target.value)}
-                      className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                      disabled={!puedeAsignarPlaca}
+                      className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-800 focus:border-brand-500 focus:outline-hidden disabled:opacity-50 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                     >
                       <option value="">-- Seleccionar --</option>
                       <option value="MOTO">MOTO</option>
@@ -2692,8 +2717,9 @@ export const ModalEditarPerfil: React.FC<Props> = ({
                       maxLength={10}
                       value={placaVehiculo}
                       onChange={(e) => setPlacaVehiculo(e.target.value.toUpperCase())}
+                      disabled={!puedeAsignarPlaca}
                       placeholder="Ej: ABC123"
-                      className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-xs uppercase tracking-wider text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                      className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-xs uppercase tracking-wider text-gray-800 focus:border-brand-500 focus:outline-hidden disabled:opacity-50 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                     />
                   </div>
                 </div>

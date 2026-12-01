@@ -3415,3 +3415,134 @@ class CatalogoAreasCarpetasTests(BaseEmpleadoTestCase):
         mov = EmpleadoMovilidad.objects.filter(empleado=perfil).first()
         self.assertIsNotNone(mov)
         self.assertEqual(mov.placa_vehiculo, 'XYZ12D')
+
+
+class PermisosInfraestructuraTests(TestCase):
+    """
+    Regresión de los permisos semánticos incorporados al módulo de Infraestructura:
+    ARL, retiro/reactivación, restablecimiento de contraseña y bloque de movilidad.
+    """
+    databases = {'default', 'azul'}
+
+    def _usuario(self, superuser=False, permisos=()):
+        user = MagicMock()
+        user.is_authenticated = True
+        user.is_superuser = superuser
+        user.has_perm.side_effect = lambda codigo: codigo in permisos
+        return user
+
+    def test_superuser_tiene_acceso_a_todos_los_permisos(self):
+        from apps.empleados.permissions import (
+            PuedeVerCertificadoArl,
+            PuedeEditarCertificadoArl,
+            PuedeDesactivarEmpleado,
+            PuedeReactivarEmpleado,
+            PuedeRestablecerContrasena,
+            PuedeAsignarPlaca,
+        )
+
+        user = self._usuario(superuser=True)
+        for clase in (
+            PuedeVerCertificadoArl,
+            PuedeEditarCertificadoArl,
+            PuedeDesactivarEmpleado,
+            PuedeReactivarEmpleado,
+            PuedeRestablecerContrasena,
+            PuedeAsignarPlaca,
+        ):
+            self.assertTrue(clase.tiene_acceso(user), f"{clase.__name__} debe permitir superusuario")
+
+    def test_permisos_por_codigo(self):
+        from apps.empleados.constants import EmpleadosPermisos
+        from apps.empleados.permissions import (
+            PuedeEditarCertificadoArl,
+            PuedeDesactivarEmpleado,
+            PuedeReactivarEmpleado,
+            PuedeRestablecerContrasena,
+            PuedeAsignarPlaca,
+        )
+
+        casos = [
+            (PuedeEditarCertificadoArl, EmpleadosPermisos.EDITAR_CERTIFICADO_ARL),
+            (PuedeDesactivarEmpleado, EmpleadosPermisos.DESACTIVAR_EMPLEADO),
+            (PuedeReactivarEmpleado, EmpleadosPermisos.REACTIVAR_EMPLEADO),
+            (PuedeRestablecerContrasena, EmpleadosPermisos.RESTABLECER_CONTRASENA),
+            (PuedeAsignarPlaca, EmpleadosPermisos.ASIGNAR_PLACA),
+        ]
+        for clase, codigo in casos:
+            self.assertTrue(clase.tiene_acceso(self._usuario(permisos=[codigo])))
+            self.assertFalse(clase.tiene_acceso(self._usuario()))
+
+    def test_ver_arl_abac_jefe_activo(self):
+        from apps.empleados.permissions import PuedeVerCertificadoArl
+
+        perfil = MagicMock()
+        perfil.estado = 'ACTIVO'
+        perfil.laboral.cargo = 'JEFE DE OPERACIONES'
+        self.assertTrue(PuedeVerCertificadoArl.tiene_acceso(self._usuario(), perfil))
+
+        perfil.estado = 'INACTIVO'
+        self.assertFalse(PuedeVerCertificadoArl.tiene_acceso(self._usuario(), perfil))
+
+        perfil.laboral = None
+        self.assertFalse(PuedeVerCertificadoArl.tiene_acceso(self._usuario(), perfil))
+
+    def test_patch_repite_arl_y_placa_sin_cambio_no_requiere_permiso(self):
+        """Regresión: el modal envía todas las secciones aunque no se editaron."""
+        from django.contrib.auth.models import User
+        from rest_framework.exceptions import PermissionDenied
+        from rest_framework.test import APIRequestFactory
+        from apps.empleados.models import (
+            EmpleadoPerfil,
+            EmpleadoSeguridadSocial,
+            EmpleadoMovilidad,
+        )
+        from apps.empleados.serializers import EmpleadoPerfilDetailSerializer
+
+        uid = str(self.id().split('.')[-1])[:8]
+        user = User.objects.create_user(username=f'sinperm_{uid}')
+        perfil = EmpleadoPerfil.objects.create(
+            user=user,
+            numero_documento=f'77{uid}',
+            nombres='SIN',
+            apellidos='PERMISO',
+            estado='ACTIVO',
+        )
+        EmpleadoSeguridadSocial.objects.create(
+            empleado=perfil,
+            arl='SURA',
+            certificado_arl_url='/media/infraestructura/arl/77.pdf',
+        )
+        EmpleadoMovilidad.objects.create(
+            empleado=perfil,
+            sabe_conducir=True,
+            medio_transporte='MOTO',
+            modelo_vehiculo='HONDA CB160',
+            placa_vehiculo='ABC123',
+        )
+
+        request = APIRequestFactory().patch('/', {}, format='json')
+        request.user = user
+
+        serializer = EmpleadoPerfilDetailSerializer(
+            perfil,
+            data={
+                'seguridad_social': {
+                    'arl': 'SURA',
+                    'certificado_arl_url': '/media/infraestructura/arl/77.pdf',
+                },
+                'movilidad': {
+                    'sabe_conducir': True,
+                    'medio_transporte': 'MOTO',
+                    'modelo_vehiculo': 'HONDA CB160',
+                    'placa_vehiculo': 'ABC123',
+                },
+            },
+            partial=True,
+            context={'request': request},
+        )
+        serializer.is_valid(raise_exception=True)
+        try:
+            serializer.save()
+        except PermissionDenied:
+            self.fail('Un PATCH que repite ARL/placa sin cambios no debe lanzar PermissionDenied')

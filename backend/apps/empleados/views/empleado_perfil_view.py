@@ -34,6 +34,14 @@ from apps.empleados.serializers import (
 )
 from apps.empleados.services import EmpleadoWorkflowService, InformeCapacidadService
 from apps.empleados.mixins import ScopedEmpleadoQuerySetMixin
+from apps.empleados.permissions import (
+    PuedeVerCertificadoArl,
+    PuedeEditarCertificadoArl,
+    PuedeDesactivarEmpleado,
+    PuedeReactivarEmpleado,
+    PuedeRestablecerContrasena,
+    PuedeAsignarPlaca,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -312,7 +320,8 @@ class EmpleadoPerfilViewSet(ScopedEmpleadoQuerySetMixin, ModelViewSet):
             'notificacion_id': notif.id if notif else None,
         })
 
-    @action(detail=True, methods=['post'], url_path='asignar-placa')
+    @action(detail=True, methods=['post'], url_path='asignar-placa',
+            permission_classes=[IsAuthenticated, PuedeAsignarPlaca])
     def asignar_placa(self, request, pk=None):
         """
         Asignación exclusiva de placa vehicular garantizando que no esté duplicada.
@@ -342,7 +351,8 @@ class EmpleadoPerfilViewSet(ScopedEmpleadoQuerySetMixin, ModelViewSet):
             'movilidad': EmpleadoMovilidadSerializer(movilidad).data,
         })
 
-    @action(detail=True, methods=['post'], url_path='desactivar')
+    @action(detail=True, methods=['post'], url_path='desactivar',
+            permission_classes=[IsAuthenticated, PuedeDesactivarEmpleado])
     def desactivar(self, request, pk=None):
         """
         Proceso formal de egreso/retiro con doble motivo, revocación de credenciales y liberación de flota.
@@ -373,7 +383,8 @@ class EmpleadoPerfilViewSet(ScopedEmpleadoQuerySetMixin, ModelViewSet):
             'auxiliares_desvinculados': auxiliares,
         })
 
-    @action(detail=True, methods=['get'], url_path='movil-previa')
+    @action(detail=True, methods=['get'], url_path='movil-previa',
+            permission_classes=[IsAuthenticated, PuedeDesactivarEmpleado])
     def movil_previa(self, request, pk=None):
         """
         Consulta el móvil previo registrado antes de la desactivación (Regla Legacy 2.7).
@@ -381,7 +392,8 @@ class EmpleadoPerfilViewSet(ScopedEmpleadoQuerySetMixin, ModelViewSet):
         movil = EmpleadoWorkflowService.obtener_movil_previa_desactivacion(pk)
         return Response({'movil_previa': movil})
 
-    @action(detail=True, methods=['post'], url_path='reactivar')
+    @action(detail=True, methods=['post'], url_path='reactivar',
+            permission_classes=[IsAuthenticated, PuedeReactivarEmpleado])
     def reactivar(self, request, pk=None):
         """
         Reactivación de colaborador inactivo con restablecimiento de credenciales y recuperación de móvil (Regla Legacy 2.7).
@@ -534,6 +546,10 @@ class EmpleadoPerfilViewSet(ScopedEmpleadoQuerySetMixin, ModelViewSet):
 
         perfil = self.get_object()
         tipo_documento = request.data.get('tipo_documento', '').strip().upper()
+
+        if tipo_documento in ['CERTIFICADO_ARL', 'ARL'] and not PuedeEditarCertificadoArl.tiene_acceso(request.user):
+            return Response({'error': PuedeEditarCertificadoArl.message}, status=status.HTTP_403_FORBIDDEN)
+
         archivo = request.FILES.get('archivo') or request.FILES.get('file')
 
         if not tipo_documento:
@@ -644,6 +660,10 @@ class EmpleadoPerfilViewSet(ScopedEmpleadoQuerySetMixin, ModelViewSet):
         """
         perfil = self.get_object()
         tipo = (tipo_documento or '').strip().upper()
+
+        if tipo in ['CERTIFICADO_ARL', 'ARL'] and not PuedeEditarCertificadoArl.tiene_acceso(request.user):
+            return Response({'error': PuedeEditarCertificadoArl.message}, status=status.HTTP_403_FORBIDDEN)
+
         if tipo in ['CEDULA_FRONTAL', 'CEDULA_POSTERIOR', 'CEDULA']:
             from apps.empleados.permissions import PuedeVerDocumentoIdentidad
             if not PuedeVerDocumentoIdentidad.tiene_acceso(request.user, perfil):
@@ -776,6 +796,92 @@ class EmpleadoPerfilViewSet(ScopedEmpleadoQuerySetMixin, ModelViewSet):
         if not content_type:
             content_type = 'application/octet-stream'
 
+        response = FileResponse(open(ruta_absoluta, 'rb'), content_type=content_type)
+        response['Content-Disposition'] = f'inline; filename="{os.path.basename(ruta_absoluta)}"'
+        response['X-Content-Type-Options'] = 'nosniff'
+        response['Cache-Control'] = 'private, no-cache, no-store, must-revalidate'
+        return response
+
+    @action(detail=True, methods=['get'], url_path='documento-arl')
+    def documento_arl(self, request, pk=None):
+        """
+        Visualización protegida del certificado de ARL (Regla Legacy: permi_ver_arl).
+        Requiere 'empleados.ver_certificado_arl', superusuario o cargo Jefe activo.
+        Registra auditoría de acceso sensible.
+        """
+        import os
+        import mimetypes
+        from django.http import FileResponse
+        from django.conf import settings
+
+        perfil = self.get_object()
+
+        if not PuedeVerCertificadoArl.tiene_acceso(request.user, perfil):
+            return Response(
+                {'error': PuedeVerCertificadoArl.message},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        seguridad_social = getattr(perfil, 'seguridad_social', None)
+        ruta_rel = getattr(seguridad_social, 'certificado_arl_url', None) if seguridad_social else None
+
+        if not ruta_rel:
+            doc = EmpleadoDocumentoAdjunto.objects.filter(
+                empleado=perfil,
+                tipo_documento__in=['CERTIFICADO_ARL', 'ARL'],
+            ).exclude(archivo_url__isnull=True).exclude(archivo_url='').first()
+            ruta_rel = getattr(doc, 'archivo_url', None) if doc else None
+
+        if not ruta_rel:
+            return Response(
+                {'error': 'El certificado de ARL no ha sido cargado en el expediente.'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        rel_path = str(ruta_rel).lstrip('/')
+        if rel_path.startswith('media/'):
+            rel_path = rel_path[6:]
+        ruta_absoluta = os.path.abspath(os.path.join(settings.MEDIA_ROOT, rel_path))
+        media_root = os.path.abspath(settings.MEDIA_ROOT)
+
+        try:
+            if os.path.commonpath([ruta_absoluta, media_root]) != media_root:
+                return Response(
+                    {'error': 'Ruta de archivo no válida.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        except (ValueError, OSError):
+            return Response(
+                {'error': 'Ruta de archivo no válida.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if not os.path.exists(ruta_absoluta):
+            return Response(
+                {'error': 'El archivo físico no se encuentra disponible en el almacenamiento.'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        try:
+            EmpleadoAuditoriaLog.objects.create(
+                empleado=perfil,
+                usuario=request.user if request.user and request.user.is_authenticated else None,
+                accion='CONSULTA_DOCUMENTO_SENSIBLE',
+                tabla_afectada='empleados_seguridad_social',
+                datos_anteriores=None,
+                datos_nuevos={
+                    'tipo_documento': 'CERTIFICADO_ARL',
+                    'archivo_nombre': os.path.basename(ruta_absoluta),
+                    'motivo': 'Visualización segura de certificado ARL',
+                },
+                ip_origen=request.META.get('REMOTE_ADDR')
+            )
+        except Exception:
+            pass
+
+        content_type, _ = mimetypes.guess_type(ruta_absoluta)
+        if not content_type:
+            content_type = 'application/octet-stream'
         response = FileResponse(open(ruta_absoluta, 'rb'), content_type=content_type)
         response['Content-Disposition'] = f'inline; filename="{os.path.basename(ruta_absoluta)}"'
         response['X-Content-Type-Options'] = 'nosniff'
@@ -1249,7 +1355,8 @@ class EmpleadoPerfilViewSet(ScopedEmpleadoQuerySetMixin, ModelViewSet):
         )
         return Response(datos, status=status.HTTP_200_OK)
 
-    @action(detail=True, methods=['post'], url_path='restablecer-contrasena')
+    @action(detail=True, methods=['post'], url_path='restablecer-contrasena',
+            permission_classes=[IsAuthenticated, PuedeRestablecerContrasena])
     def restablecer_contrasena(self, request, pk=None):
         """
         Genera una clave temporal para el colaborador y audita la acción.

@@ -23,16 +23,31 @@ class Command(BaseCommand):
                 "importar_conciliacion",
                 "view_empleadoperfil",
                 "change_empleadoperfil",
+                "ver_certificado_arl",
+                "editar_certificado_arl",
+                "desactivar_empleado",
+                "reactivar_empleado",
             ],
             GruposCorporativos.SST: [
                 "ver_todos_empleados",
                 "ver_cedula",
                 "view_empleadoperfil",
+                "editar_certificado_arl",
             ],
             GruposCorporativos.LIDERES_OPERACION: [
                 "ver_equipo_empleados",
                 "solicitar_traslado",
                 "view_empleadoperfil",
+            ],
+            GruposCorporativos.PROGRAMACION_TI: [
+                "editar_certificado_arl",
+                "desactivar_empleado",
+                "reactivar_empleado",
+                "restablecer_contrasena",
+                "asignar_placa",
+            ],
+            GruposCorporativos.TRANSPORTE: [
+                "asignar_placa",
             ],
         }
 

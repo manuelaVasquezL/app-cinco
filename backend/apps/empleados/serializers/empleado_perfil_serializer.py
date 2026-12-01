@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 from apps.empleados.models import (
     EmpleadoPerfil,
     EmpleadoLaboral,
@@ -141,6 +142,14 @@ class EmpleadoSeguridadSocialSerializer(serializers.ModelSerializer):
             ret['esquema_vacunacion'] = " | ".join(parts) if parts else (", ".join(str(v) for v in val.values() if v) or None)
         elif isinstance(val, list):
             ret['esquema_vacunacion'] = ", ".join(str(v) for v in val if v) or None
+
+        # Habeas Data / ARL: la URL física nunca se expone sin permiso.
+        if ret.get('certificado_arl_url'):
+            from apps.empleados.permissions import PuedeVerCertificadoArl
+            request = self.context.get('request')
+            user = getattr(request, 'user', None)
+            if not PuedeVerCertificadoArl.tiene_acceso(user, getattr(instance, 'empleado', None)):
+                ret['certificado_arl_url'] = None
         return ret
 
     class Meta:
@@ -304,7 +313,7 @@ class EmpleadoDocumentoAdjuntoSerializer(serializers.ModelSerializer):
 
     def _es_documento_sensible(self, instance):
         tipo = (instance.tipo_documento or '').upper()
-        return tipo in ['CEDULA_FRONTAL', 'CEDULA_POSTERIOR', 'CEDULA']
+        return tipo in ['CEDULA_FRONTAL', 'CEDULA_POSTERIOR', 'CEDULA', 'CERTIFICADO_ARL', 'ARL']
 
     def get_cargado(self, instance):
         return bool(instance.archivo_url)
@@ -314,7 +323,10 @@ class EmpleadoDocumentoAdjuntoSerializer(serializers.ModelSerializer):
             return True
         request = self.context.get('request')
         user = getattr(request, 'user', None)
-        from apps.empleados.permissions import PuedeVerDocumentoIdentidad
+        from apps.empleados.permissions import PuedeVerDocumentoIdentidad, PuedeVerCertificadoArl
+        tipo = (instance.tipo_documento or '').upper()
+        if tipo in ['CERTIFICADO_ARL', 'ARL']:
+            return PuedeVerCertificadoArl.tiene_acceso(user, instance.empleado)
         return PuedeVerDocumentoIdentidad.tiene_acceso(user, instance.empleado)
 
     def to_representation(self, instance):
@@ -472,6 +484,7 @@ class EmpleadoPerfilDetailSerializer(serializers.ModelSerializer):
     documentos_adjuntos = EmpleadoDocumentoAdjuntoSerializer(many=True, read_only=True)
     comprobantes_dotacion = EmpleadoDotacionComprobanteSerializer(many=True, read_only=True)
     puede_ver_documento_identidad = serializers.SerializerMethodField()
+    puede_ver_certificado_arl = serializers.SerializerMethodField()
     cnt_dotacion = serializers.SerializerMethodField()
 
     def get_cnt_dotacion(self, obj):
@@ -495,6 +508,12 @@ class EmpleadoPerfilDetailSerializer(serializers.ModelSerializer):
         user = getattr(request, 'user', None)
         from apps.empleados.permissions import PuedeVerDocumentoIdentidad
         return PuedeVerDocumentoIdentidad.tiene_acceso(user, obj)
+
+    def get_puede_ver_certificado_arl(self, obj):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        from apps.empleados.permissions import PuedeVerCertificadoArl
+        return PuedeVerCertificadoArl.tiene_acceso(user, obj)
 
     def validate_numero_documento(self, value):
         """
@@ -532,6 +551,7 @@ class EmpleadoPerfilDetailSerializer(serializers.ModelSerializer):
             'estado',
             'datos_adicionales',
             'puede_ver_documento_identidad',
+            'puede_ver_certificado_arl',
             'laboral',
             'contacto',
             'seguridad_social',
@@ -569,6 +589,31 @@ class EmpleadoPerfilDetailSerializer(serializers.ModelSerializer):
             request = self.context.get('request')
             user = request.user if request and hasattr(request, 'user') and request.user.is_authenticated else None
             ip = request.META.get('REMOTE_ADDR') if request else None
+
+            # ARL: solo se exige permiso si el valor enviado difiere del actual.
+            # El modal envía todas las secciones en el mismo PATCH, incluso las no editadas.
+            if user and ss_data:
+                from apps.empleados.permissions import PuedeEditarCertificadoArl
+                ss_actual = getattr(instance, 'seguridad_social', None)
+                arl_cambio = any(
+                    campo in ss_data
+                    and _normalize_audit_val(ss_data[campo]) != _normalize_audit_val(getattr(ss_actual, campo, None))
+                    for campo in ('arl', 'certificado_arl_url')
+                )
+                if arl_cambio and not PuedeEditarCertificadoArl.tiene_acceso(user):
+                    raise PermissionDenied(PuedeEditarCertificadoArl.message)
+
+            # Movilidad: mismo criterio; el bloque completo pertenece a Transporte / TI.
+            if user and mov_data:
+                from apps.empleados.permissions import PuedeAsignarPlaca
+                mov_actual = getattr(instance, 'movilidad', None)
+                movilidad_cambio = any(
+                    campo in mov_data
+                    and _normalize_audit_val(mov_data[campo]) != _normalize_audit_val(getattr(mov_actual, campo, None))
+                    for campo in ('placa_vehiculo', 'sabe_conducir', 'medio_transporte', 'modelo_vehiculo')
+                )
+                if movilidad_cambio and not PuedeAsignarPlaca.tiene_acceso(user):
+                    raise PermissionDenied(PuedeAsignarPlaca.message)
 
             if user and validated_data:
                 from apps.empleados.models import EmpleadoAuditoriaLog

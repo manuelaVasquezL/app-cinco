@@ -252,6 +252,16 @@ export const personalService = {
   },
 
   /**
+   * Visualización protegida del certificado de ARL. Retorna una URL Blob segura.
+   */
+  async verDocumentoArl(id: number): Promise<string> {
+    const response = await api.get(`/empleados/perfiles/${id}/documento-arl/`, {
+      responseType: 'blob',
+    });
+    return URL.createObjectURL(response.data);
+  },
+
+  /**
    * Registra o actualiza un contacto de emergencia (Red de Apoyo).
    */
   async gestionarContactoEmergencia(

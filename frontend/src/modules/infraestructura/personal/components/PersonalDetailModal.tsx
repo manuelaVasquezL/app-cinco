@@ -2,6 +2,7 @@
 
 // src/modules/infraestructura/personal/components/PersonalDetailModal.tsx
 import { API_BASE_URL } from "@/lib/apiConfig";
+import { usePermissions } from "@/hooks/usePermissions";
 import { usePersonalStore } from "../store/usePersonalStore";
 
 import React, { useState } from "react";
@@ -245,6 +246,8 @@ export const PersonalDetailModal: React.FC<Props> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
   const { fetchEmpleadoDetail } = usePersonalStore();
+  const { can, PERMISOS } = usePermissions();
+  const puedeRestablecer = can(PERMISOS.EMPLEADOS_RESTABLECER_CONTRASENA);
 
   React.useEffect(() => {
     if (isOpen && initialTab) {
@@ -255,6 +258,7 @@ export const PersonalDetailModal: React.FC<Props> = ({
   const [isZoomOpen, setIsZoomOpen] = useState(false);
   const [imgError, setImgError] = useState(false);
   const [cargandoCedulaLado, setCargandoCedulaLado] = useState<string | null>(null);
+  const [cargandoArl, setCargandoArl] = useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const handleVerCedula = async (lado: "frontal" | "posterior") => {
@@ -269,6 +273,21 @@ export const PersonalDetailModal: React.FC<Props> = ({
       );
     } finally {
       setCargandoCedulaLado(null);
+    }
+  };
+
+  const handleVerArl = async () => {
+    if (!empleado) return;
+    try {
+      setCargandoArl(true);
+      const url = await personalService.verDocumentoArl(empleado.id);
+      window.open(url, "_blank");
+    } catch (error: any) {
+      toast.error(
+        error?.response?.data?.error || "No tienes autorización para consultar el certificado de ARL."
+      );
+    } finally {
+      setCargandoArl(false);
     }
   };
 
@@ -553,15 +572,17 @@ export const PersonalDetailModal: React.FC<Props> = ({
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowModalRestablecer(true)}
-                title="Restablecer contraseña de acceso"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1.5 text-xs font-semibold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-300 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
-              >
-                <KeyRound className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                <span>Restablecer Contraseña</span>
-              </button>
+              {puedeRestablecer && (
+                <button
+                  type="button"
+                  onClick={() => setShowModalRestablecer(true)}
+                  title="Restablecer contraseña de acceso"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1.5 text-xs font-semibold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-300 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
+                >
+                  <KeyRound className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>Restablecer Contraseña</span>
+                </button>
+              )}
 
               <button
                 onClick={() => {
@@ -1163,21 +1184,27 @@ export const PersonalDetailModal: React.FC<Props> = ({
                         <div>
                           <div className="flex items-center justify-between">
                             <p className="text-xs text-gray-500 dark:text-gray-400">Riesgos Laborales (ARL)</p>
-                            {(empleado.seguridad_social?.certificado_arl_url ||
-                              empleado.documentos_adjuntos?.find((d) => d.tipo_documento === "CERTIFICADO_ARL" || d.tipo_documento === "ARL")?.archivo_url) && (
-                                <a
-                                  href={getMediaUrl(
-                                    empleado.seguridad_social?.certificado_arl_url ||
-                                    empleado.documentos_adjuntos?.find((d) => d.tipo_documento === "CERTIFICADO_ARL" || d.tipo_documento === "ARL")?.archivo_url
-                                  )}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 rounded-md bg-brand-50 px-2 py-0.5 text-2xs font-semibold text-brand-600 hover:bg-brand-100 dark:bg-brand-500/15 dark:text-brand-400"
+                            {(() => {
+                              const arlDoc = empleado.documentos_adjuntos?.find(
+                                (d) => d.tipo_documento === "CERTIFICADO_ARL" || d.tipo_documento === "ARL"
+                              );
+                              const puedeVerArl =
+                                empleado.puede_ver_certificado_arl ?? arlDoc?.tiene_permiso ?? false;
+                              const tieneCertificado = Boolean(
+                                empleado.seguridad_social?.certificado_arl_url || arlDoc?.cargado
+                              );
+                              return puedeVerArl && tieneCertificado ? (
+                                <button
+                                  type="button"
+                                  onClick={handleVerArl}
+                                  disabled={cargandoArl}
+                                  className="inline-flex items-center gap-1 rounded-md bg-brand-50 px-2 py-0.5 text-2xs font-semibold text-brand-600 hover:bg-brand-100 dark:bg-brand-500/15 dark:text-brand-400 disabled:opacity-50"
                                 >
                                   <ExternalLink className="h-3 w-3" />
-                                  <span>Ver Certificado</span>
-                                </a>
-                              )}
+                                  <span>{cargandoArl ? "Abriendo..." : "Ver Certificado"}</span>
+                                </button>
+                              ) : null;
+                            })()}
                           </div>
                           <p className="text-sm font-semibold text-gray-900 dark:text-white mt-0.5">
                             {empleado.seguridad_social?.arl || "COLMENA"}

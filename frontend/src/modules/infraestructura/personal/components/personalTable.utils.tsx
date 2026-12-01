@@ -148,11 +148,17 @@ interface ColumnProps {
     emp: EmpleadoPerfilItem,
     action: "entrega" | "placa" | "desactivar" | "reactivar" | "dotacion"
   ) => void;
+  puedeAsignarPlaca: boolean;
+  puedeDesactivar: boolean;
+  puedeReactivar: boolean;
 }
 
 export const getPersonalColumns = ({
   onSelectEmpleado,
   openAction,
+  puedeAsignarPlaca,
+  puedeDesactivar,
+  puedeReactivar,
 }: ColumnProps): ColumnDef<EmpleadoPerfilItem>[] => [
   {
     id: "acciones",
@@ -183,13 +189,15 @@ export const getPersonalColumns = ({
               </button>
             )}
 
-          <button
-            onClick={() => openAction(emp, "placa")}
-            title="Asignar Placa Vehicular"
-            className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-500/15"
-          >
-            <Car className="h-4 w-4" />
-          </button>
+          {puedeAsignarPlaca && (
+            <button
+              onClick={() => openAction(emp, "placa")}
+              title="Asignar Placa Vehicular"
+              className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-500/15"
+            >
+              <Car className="h-4 w-4" />
+            </button>
+          )}
 
           <div className="relative">
             <button
@@ -211,7 +219,7 @@ export const getPersonalColumns = ({
               )}
           </div>
 
-          {emp.estado === "ACTIVO" || emp.estado === "EN_FORMACION" ? (
+          {puedeDesactivar && (emp.estado === "ACTIVO" || emp.estado === "EN_FORMACION") && (
             <button
               onClick={() => openAction(emp, "desactivar")}
               title="Desactivar / Retirar Colaborador"
@@ -219,7 +227,8 @@ export const getPersonalColumns = ({
             >
               <UserMinus className="h-4 w-4" />
             </button>
-          ) : (
+          )}
+          {puedeReactivar && emp.estado !== "ACTIVO" && emp.estado !== "EN_FORMACION" && (
             <button
               onClick={() => openAction(emp, "reactivar")}
               title="Reactivar Colaborador"

@@ -11,10 +11,18 @@ class EmpleadosPermisos:
     SOLICITAR_TRASLADO = "empleados.solicitar_traslado"
     APROBAR_TRASLADO = "empleados.aprobar_traslado"
     IMPORTAR_CONCILIACION = "empleados.importar_conciliacion"
+    VER_CERTIFICADO_ARL = "empleados.ver_certificado_arl"
+    EDITAR_CERTIFICADO_ARL = "empleados.editar_certificado_arl"
+    DESACTIVAR_EMPLEADO = "empleados.desactivar_empleado"
+    REACTIVAR_EMPLEADO = "empleados.reactivar_empleado"
+    RESTABLECER_CONTRASENA = "empleados.restablecer_contrasena"
+    ASIGNAR_PLACA = "empleados.asignar_placa"
 
 
 class GruposCorporativos:
     GESTION_HUMANA = "Gestión Humana"
     SST = "SST"
     LIDERES_OPERACION = "Líderes de Operación"
+    PROGRAMACION_TI = "Programación / TI"
+    TRANSPORTE = "Transporte"
 

@@ -6,6 +6,7 @@ import { SortingState } from "@tanstack/react-table";
 import { Download } from "lucide-react";
 import { DataTable } from "@/components/common/DataTable";
 import Button from "@/components/ui/button/Button";
+import { usePermissions } from "@/hooks/usePermissions";
 import { EmpleadoPerfilItem } from "@/types/empleado";
 import { exportToCsv } from "@/utils/csv";
 import { ModalEntregaGH } from "./ModalEntregaGH";
@@ -38,6 +39,11 @@ export const PersonalTable: React.FC<Props> = ({
   const [modalAction, setModalAction] = useState<
     "entrega" | "placa" | "desactivar" | "reactivar" | "dotacion" | null
   >(null);
+
+  const { can, PERMISOS } = usePermissions();
+  const puedeAsignarPlaca = can(PERMISOS.EMPLEADOS_ASIGNAR_PLACA);
+  const puedeDesactivar = can(PERMISOS.EMPLEADOS_DESACTIVAR_EMPLEADO);
+  const puedeReactivar = can(PERMISOS.EMPLEADOS_REACTIVAR_EMPLEADO);
 
   const [globalFilter, setGlobalFilter] = useState("");
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -72,8 +78,11 @@ export const PersonalTable: React.FC<Props> = ({
       getPersonalColumns({
         onSelectEmpleado,
         openAction,
+        puedeAsignarPlaca,
+        puedeDesactivar,
+        puedeReactivar,
       }),
-    [onSelectEmpleado]
+    [onSelectEmpleado, puedeAsignarPlaca, puedeDesactivar, puedeReactivar]
   );
 
   const toolbarActions = (
@@ -143,21 +152,21 @@ export const PersonalTable: React.FC<Props> = ({
           onClose={closeAction}
         />
       )}
-      {modalAction === "placa" && targetEmpleado && (
+      {modalAction === "placa" && targetEmpleado && puedeAsignarPlaca && (
         <ModalAsignarPlaca
           empleado={targetEmpleado}
           isOpen={modalAction === "placa"}
           onClose={closeAction}
         />
       )}
-      {modalAction === "desactivar" && targetEmpleado && (
+      {modalAction === "desactivar" && targetEmpleado && puedeDesactivar && (
         <ModalDesactivar
           empleado={targetEmpleado}
           isOpen={modalAction === "desactivar"}
           onClose={closeAction}
         />
       )}
-      {modalAction === "reactivar" && targetEmpleado && (
+      {modalAction === "reactivar" && targetEmpleado && puedeReactivar && (
         <ModalReactivar
           empleado={targetEmpleado}
           isOpen={modalAction === "reactivar"}
