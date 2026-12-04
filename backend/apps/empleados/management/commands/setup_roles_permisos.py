@@ -19,12 +19,12 @@ class Command(BaseCommand):
             GruposCorporativos.GESTION_HUMANA: [
                 "ver_todos_empleados",
                 "ver_cedula",
-                "aprobar_traslado",
                 "importar_conciliacion",
                 "view_empleadoperfil",
                 "change_empleadoperfil",
                 "ver_certificado_arl",
                 "editar_certificado_arl",
+                "ver_documentos_sst",
                 "desactivar_empleado",
                 "reactivar_empleado",
             ],
@@ -33,6 +33,7 @@ class Command(BaseCommand):
                 "ver_cedula",
                 "view_empleadoperfil",
                 "editar_certificado_arl",
+                "ver_documentos_sst",
             ],
             GruposCorporativos.LIDERES_OPERACION: [
                 "ver_equipo_empleados",
@@ -40,13 +41,21 @@ class Command(BaseCommand):
                 "view_empleadoperfil",
             ],
             GruposCorporativos.PROGRAMACION_TI: [
+                # ver_todos_empleados + view_empleadoperfil: poder encontrar a otros empleados
+                # para asignarles placa / resetear clave (ScopedEmpleadoQuerySetMixin).
+                "ver_todos_empleados",
+                "view_empleadoperfil",
                 "editar_certificado_arl",
+                "ver_documentos_sst",
                 "desactivar_empleado",
                 "reactivar_empleado",
                 "restablecer_contrasena",
                 "asignar_placa",
             ],
             GruposCorporativos.TRANSPORTE: [
+                # ver_todos_empleados + view_empleadoperfil: localizar técnicos para asignarles placa.
+                "ver_todos_empleados",
+                "view_empleadoperfil",
                 "asignar_placa",
             ],
         }

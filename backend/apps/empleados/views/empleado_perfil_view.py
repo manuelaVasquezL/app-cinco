@@ -888,6 +888,178 @@ class EmpleadoPerfilViewSet(ScopedEmpleadoQuerySetMixin, ModelViewSet):
         response['Cache-Control'] = 'private, no-cache, no-store, must-revalidate'
         return response
 
+    @action(detail=True, methods=['get'], url_path=r'documento-adjunto/(?P<doc_id>[0-9]+)')
+    def documento_adjunto(self, request, pk=None, doc_id=None):
+        """
+        Documento seguro genérico (EmpleadoDocumentoAdjunto): SST / licencia / otros.
+        - cédula -> `empleados.ver_cedula` (PuedeVerDocumentoIdentidad)
+        - ARL -> `empleados.ver_certificado_arl` (PuedeVerCertificadoArl)
+        - resto -> `empleados.ver_documentos_sst` (PuedeVerDocumentosSst) o superusuario
+        Auditoría CONSULTA_DOCUMENTO_SENSIBLE. No sirve por `/media` público.
+        """
+        import os
+        import mimetypes
+        from django.http import FileResponse
+        from django.conf import settings
+        from apps.empleados.permissions import (
+            PuedeVerDocumentoIdentidad,
+            PuedeVerCertificadoArl,
+            PuedeVerDocumentosSst,
+        )
+
+        perfil = self.get_object()
+        doc = EmpleadoDocumentoAdjunto.objects.filter(empleado=perfil, id=doc_id).first()
+        if not doc or not doc.archivo_url:
+            return Response({'error': 'Documento no encontrado'}, status=status.HTTP_404_NOT_FOUND)
+
+        tipo = (doc.tipo_documento or '').upper()
+        user = request.user
+
+        # Permiso según sensibilidad del tipo.
+        if tipo in ['CEDULA_FRONTAL', 'CEDULA_POSTERIOR', 'CEDULA']:
+            permitido = PuedeVerDocumentoIdentidad.tiene_acceso(user, perfil)
+        elif tipo in ['CERTIFICADO_ARL', 'ARL']:
+            permitido = PuedeVerCertificadoArl.tiene_acceso(user, perfil)
+        else:
+            permitido = PuedeVerDocumentosSst.tiene_acceso(user)
+
+        if not permitido:
+            return Response({'error': 'No tienes autorización para consultar este documento.'},
+                            status=status.HTTP_403_FORBIDDEN)
+
+        # Resolver ruta dentro de MEDIA_ROOT (anti path-traversal).
+        rel_path = str(doc.archivo_url).lstrip('/')
+        if rel_path.startswith('media/'):
+            rel_path = rel_path[6:]
+        ruta_absoluta = os.path.abspath(os.path.join(settings.MEDIA_ROOT, rel_path))
+        media_root = os.path.abspath(settings.MEDIA_ROOT)
+        try:
+            if os.path.commonpath([ruta_absoluta, media_root]) != media_root:
+                return Response({'error': 'Ruta no válida'}, status=status.HTTP_400_BAD_REQUEST)
+        except (ValueError, OSError):
+            return Response({'error': 'Ruta no válida'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not os.path.exists(ruta_absoluta):
+            return Response({'error': 'Archivo no disponible'}, status=status.HTTP_404_NOT_FOUND)
+
+        try:
+            EmpleadoAuditoriaLog.objects.create(
+                empleado=perfil,
+                usuario=user if user and user.is_authenticated else None,
+                accion='CONSULTA_DOCUMENTO_SENSIBLE',
+                tabla_afectada='empleados_documentos_adjuntos',
+                datos_anteriores=None,
+                datos_nuevos={'tipo_documento': tipo, 'doc_id': doc.id, 'archivo_nombre': os.path.basename(ruta_absoluta)},
+                ip_origen=request.META.get('REMOTE_ADDR'),
+            )
+        except Exception:
+            pass
+
+        content_type, _ = mimetypes.guess_type(ruta_absoluta)
+        response = FileResponse(open(ruta_absoluta, 'rb'), content_type=content_type or 'application/octet-stream')
+        response['Content-Disposition'] = f'inline; filename="{os.path.basename(ruta_absoluta)}"'
+        response['X-Content-Type-Options'] = 'nosniff'
+        response['Cache-Control'] = 'private, no-cache, no-store, must-revalidate'
+        return response
+
+    def _servir_archivo_seguro(self, request, perfil, ruta_rel, tabla, datos_nuevos):
+        """Sirve un archivo dentro de MEDIA_ROOT con auditoría + cabeceras, anti path-traversal."""
+        import os
+        import mimetypes
+        from django.http import FileResponse
+        from django.conf import settings
+
+        rel_path = str(ruta_rel).lstrip('/')
+        if rel_path.startswith('media/'):
+            rel_path = rel_path[6:]
+        ruta_absoluta = os.path.abspath(os.path.join(settings.MEDIA_ROOT, rel_path))
+        media_root = os.path.abspath(settings.MEDIA_ROOT)
+        try:
+            if os.path.commonpath([ruta_absoluta, media_root]) != media_root:
+                return Response({'error': 'Ruta no válida'}, status=status.HTTP_400_BAD_REQUEST)
+        except (ValueError, OSError):
+            return Response({'error': 'Ruta no válida'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not os.path.exists(ruta_absoluta):
+            return Response({'error': 'Archivo no disponible'}, status=status.HTTP_404_NOT_FOUND)
+
+        try:
+            EmpleadoAuditoriaLog.objects.create(
+                empleado=perfil,
+                usuario=request.user if request.user and request.user.is_authenticated else None,
+                accion='CONSULTA_DOCUMENTO_SENSIBLE',
+                tabla_afectada=tabla,
+                datos_anteriores=None,
+                datos_nuevos=datos_nuevos,
+                ip_origen=request.META.get('REMOTE_ADDR'),
+            )
+        except Exception:
+            pass
+
+        content_type, _ = mimetypes.guess_type(ruta_absoluta)
+        response = FileResponse(open(ruta_absoluta, 'rb'), content_type=content_type or 'application/octet-stream')
+        response['Content-Disposition'] = f'inline; filename="{os.path.basename(ruta_absoluta)}"'
+        response['X-Content-Type-Options'] = 'nosniff'
+        response['Cache-Control'] = 'private, no-cache, no-store, must-revalidate'
+        return response
+
+    @action(detail=True, methods=['get'], url_path=r'documento-sst/(?P<tipo>[A-Za-z_]+)')
+    def documento_sst(self, request, pk=None, tipo=None):
+        """
+        Certificado SST protegido (documento seguro). `tipo`:
+        alturas | coordinador | tecnico (también CERTIFICADO_ALTURAS/COORDINADOR/TECNICO).
+        Requiere `empleados.ver_documentos_sst` o superusuario. Auditoría.
+        """
+        from apps.empleados.permissions import PuedeVerDocumentosSst
+        from apps.empleados.models import EmpleadoCertificacionesSST
+
+        perfil = self.get_object()
+        if not PuedeVerDocumentosSst.tiene_acceso(request.user):
+            return Response({'error': 'No tienes autorización para consultar este documento.'},
+                            status=status.HTTP_403_FORBIDDEN)
+
+        sst = EmpleadoCertificacionesSST.objects.filter(empleado=perfil).first()
+        if not sst:
+            return Response({'error': 'Documento no encontrado'}, status=status.HTTP_404_NOT_FOUND)
+
+        t = (tipo or '').strip().upper()
+        campos = {
+            'ALTURAS': 'certificado_alturas_url', 'CERTIFICADO_ALTURAS': 'certificado_alturas_url',
+            'COORDINADOR': 'certificado_coordinador_url', 'CERTIFICADO_COORDINADOR': 'certificado_coordinador_url', 'COORDINADOR_ALTURAS': 'certificado_coordinador_url',
+            'TECNICO': 'certificado_tecnico_url', 'CERTIFICADO_TECNICO': 'certificado_tecnico_url', 'CERTIFICADO_MEDICO': 'certificado_tecnico_url', 'EXAMEN_MEDICO': 'certificado_tecnico_url',
+        }
+        campo = campos.get(t)
+        ruta_rel = getattr(sst, campo, None) if campo else None
+        if not ruta_rel:
+            return Response({'error': 'Documento no encontrado'}, status=status.HTTP_404_NOT_FOUND)
+
+        return self._servir_archivo_seguro(
+            request, perfil, ruta_rel, 'empleados_certificaciones_sst',
+            {'tipo': t, 'campo': campo, 'archivo': ruta_rel},
+        )
+
+    @action(detail=True, methods=['get'], url_path=r'documento-dotacion/(?P<comprobante_id>[0-9]+)')
+    def documento_dotacion(self, request, pk=None, comprobante_id=None):
+        """
+        Comprobante de dotación protegido (documento seguro).
+        Requiere `empleados.ver_documentos_sst` o superusuario. Auditoría.
+        """
+        from apps.empleados.permissions import PuedeVerDocumentosSst
+
+        perfil = self.get_object()
+        if not PuedeVerDocumentosSst.tiene_acceso(request.user):
+            return Response({'error': 'No tienes autorización para consultar este documento.'},
+                            status=status.HTTP_403_FORBIDDEN)
+
+        comp = EmpleadoDotacionComprobante.objects.filter(empleado=perfil, id=comprobante_id).first()
+        if not comp or not comp.archivo_url:
+            return Response({'error': 'Documento no encontrado'}, status=status.HTTP_404_NOT_FOUND)
+
+        return self._servir_archivo_seguro(
+            request, perfil, comp.archivo_url, 'empleados_dotacion_comprobantes',
+            {'comprobante_id': comp.id, 'archivo': comp.archivo_url},
+        )
+
     @action(detail=False, methods=['get'], url_path='estadisticas')
     def estadisticas(self, request):
         """
@@ -1195,7 +1367,7 @@ class EmpleadoPerfilViewSet(ScopedEmpleadoQuerySetMixin, ModelViewSet):
 
         if request.method == 'GET':
             comprobantes = perfil.comprobantes_dotacion.all().order_by('-fecha_entrega', '-id')
-            serializer = EmpleadoDotacionComprobanteSerializer(comprobantes, many=True)
+            serializer = EmpleadoDotacionComprobanteSerializer(comprobantes, many=True, context={'request': request})
             return Response(serializer.data, status=status.HTTP_200_OK)
 
         # POST: Subida de comprobante
@@ -1292,7 +1464,7 @@ class EmpleadoPerfilViewSet(ScopedEmpleadoQuerySetMixin, ModelViewSet):
         except Exception:
             pass
 
-        return Response(EmpleadoDotacionComprobanteSerializer(comprobante).data, status=status.HTTP_201_CREATED)
+        return Response(EmpleadoDotacionComprobanteSerializer(comprobante, context={'request': request}).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['delete'], url_path=r'comprobantes-dotacion/(?P<comprobante_id>[^/.]+)')
     def eliminar_comprobante_dotacion(self, request, pk=None, comprobante_id=None):

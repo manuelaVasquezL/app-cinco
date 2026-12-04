@@ -1,5 +1,5 @@
 from apps.empleados.models import Empleado
-from rest_framework.viewsets import ModelViewSet
+from rest_framework.viewsets import ReadOnlyModelViewSet
 from apps.empleados.serializers import EmpleadoSerializer
 from rest_framework.response import Response
 from rest_framework import status
@@ -13,14 +13,14 @@ from apps.empleados.services import EmpleadoService
 from rest_framework.parsers import JSONParser, FormParser, MultiPartParser
 
 
-class EmpleadoViewSet(ModelViewSet):
+class EmpleadoViewSet(ReadOnlyModelViewSet):
     """
-    ViewSet para gestionar empleados.
-    
-    Proporciona listar, crear, actualizar y eliminar empleados.
+    ViewSet de solo lectura para empleados.
+
+    Expone listado y detalle de empleados. Las escrituras están cerradas (405).
     Filtra automáticamente solo empleados activos.
     Soporta búsqueda en: cédula, nombre, apellido, cargo, móvil.
-    
+
     Autenticación requerida: Token Bearer o API Key
     """
     queryset = Empleado.objects.all()
@@ -31,7 +31,7 @@ class EmpleadoViewSet(ModelViewSet):
     search_fields = ['cedula', 'nombre', 'apellido', 'cargo', 'movil']
 
     def get_queryset(self):
-        if self.action in ['retrieve', 'certificado_laboral', 'partial_update', 'update']:
+        if self.action in ['retrieve', 'certificado_laboral']:
             return EmpleadoService.listar({'estado': 'all'})
         
         request = getattr(self, 'request', None)
@@ -140,30 +140,6 @@ class EmpleadoViewSet(ModelViewSet):
         return super().list(request, *args, **kwargs)
 
     @extend_schema(
-        summary="Crear un nuevo empleado",
-        description="""
-        Crea un nuevo empleado.
-        
-        **Campos requeridos:**
-        - cedula: Cédula única
-        - nombre: Nombre del empleado
-        - apellido: Apellido del empleado
-        - cargo: Cargo del empleado
-        - area: Área a la que pertenece
-        - carpeta: Carpeta asignada
-        - movil: Número de móvil
-        
-        **Campos opcionales:**
-        - estado: Estado del empleado (por defecto ACTIVO)
-        - email: Correo electrónico
-        """,
-        tags=["empleados"],
-    )
-    def create(self, request, *args, **kwargs):
-        """Crear un nuevo empleado"""
-        return super().create(request, *args, **kwargs)
-
-    @extend_schema(
         summary="Obtener detalles de un empleado",
         description="Obtiene toda la información de un empleado específico",
         tags=["empleados"],
@@ -171,62 +147,6 @@ class EmpleadoViewSet(ModelViewSet):
     def retrieve(self, request, *args, **kwargs):
         """Obtener detalles de un empleado"""
         return super().retrieve(request, *args, **kwargs)
-
-    @extend_schema(
-        summary="Actualizar un empleado completamente",
-        description="Actualiza todos los campos de un empleado. Se requieren todos los campos requeridos.",
-        tags=["empleados"],
-    )
-    def update(self, request, *args, **kwargs):
-        """Actualizar un empleado completamente"""
-        return super().update(request, *args, **kwargs)
-
-    @extend_schema(
-        summary="Actualizar parcialmente un empleado",
-        description="Actualiza solo los campos proporcionados de un empleado.",
-        tags=["empleados"],
-    )
-    def partial_update(self, request, *args, **kwargs):
-        """Actualizar parcialmente un empleado"""
-        return super().partial_update(request, *args, **kwargs)
-
-    @extend_schema(
-        summary="Eliminar un empleado",
-        description="""
-        Realiza soft delete por defecto cambiando `estado` a `INACTIVO`.
-
-        **Eliminación física (caso específico):**
-        - Enviar `?hard_delete=true`
-        - Requiere una cuenta administradora (`is_superuser`)
-        """,
-        tags=["empleados"],
-        parameters=[
-            OpenApiParameter(
-                name='hard_delete',
-                description='Si es true y la cuenta es superusuaria, elimina físicamente el registro',
-                required=False,
-                type=OpenApiTypes.BOOL
-            ),
-        ]
-    )
-    def destroy(self, request, *args, **kwargs):
-        """Eliminar un empleado (soft delete por defecto)"""
-        instance = self.get_object()
-
-        hard_delete = str(request.query_params.get('hard_delete', '')).lower() in ('1', 'true', 'yes')
-        was_deleted = EmpleadoService.eliminar(
-            instance,
-            actor_user=request.user,
-            hard_delete=hard_delete,
-        )
-
-        if not was_deleted:
-            return Response(
-                {'detail': 'No tienes permisos para eliminación física.'},
-                status=status.HTTP_403_FORBIDDEN
-            )
-
-        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @extend_schema(
         summary="Generar certificado laboral en PDF",

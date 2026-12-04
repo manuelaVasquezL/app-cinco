@@ -49,7 +49,7 @@ import {
   EmpleadoPersonaACargo,
   EmpleadoCuentaBancaria,
 } from "@/types/empleado";
-import { personalService } from "../services/personalService";
+import { getDocumentoErrorMessage, personalService } from "../services/personalService";
 import { ModalCuentaBancaria } from "./ModalCuentaBancaria";
 import { ModalContactoEmergencia } from "./ModalContactoEmergencia";
 import { ModalPersonaACargo } from "./ModalPersonaACargo";
@@ -268,11 +268,29 @@ export const PersonalDetailModal: React.FC<Props> = ({
       const url = await personalService.verDocumentoCedula(empleado.id, lado);
       window.open(url, "_blank");
     } catch (error: any) {
-      toast.error(
-        error?.response?.data?.error || "No tienes autorización para consultar este documento de identidad (Habeas Data)."
-      );
+      toast.error(getDocumentoErrorMessage(error, "No se pudo abrir el documento."));
     } finally {
       setCargandoCedulaLado(null);
+    }
+  };
+
+  const handleVerSst = async (tipo: string) => {
+    if (!empleado) return;
+    try {
+      const url = await personalService.verDocumentoSst(empleado.id, tipo);
+      window.open(url, "_blank");
+    } catch (error: any) {
+      toast.error(getDocumentoErrorMessage(error, "No se pudo abrir el documento."));
+    }
+  };
+
+  const handleVerLicencia = async (docId: number) => {
+    if (!empleado) return;
+    try {
+      const url = await personalService.verDocumentoAdjunto(empleado.id, docId);
+      window.open(url, "_blank");
+    } catch (error: any) {
+      toast.error(getDocumentoErrorMessage(error, "No se pudo abrir el documento."));
     }
   };
 
@@ -284,7 +302,7 @@ export const PersonalDetailModal: React.FC<Props> = ({
       window.open(url, "_blank");
     } catch (error: any) {
       toast.error(
-        error?.response?.data?.error || "No tienes autorización para consultar el certificado de ARL."
+        getDocumentoErrorMessage(error, "No se pudo abrir el certificado de ARL.")
       );
     } finally {
       setCargandoArl(false);
@@ -442,13 +460,6 @@ export const PersonalDetailModal: React.FC<Props> = ({
     } catch {
       return 0;
     }
-  };
-
-  const getMediaUrl = (path?: string | null) => {
-    if (!path) return "";
-    if (path.startsWith("http://") || path.startsWith("https://")) return path;
-    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-    return `${base.replace(/\/$/, "")}${path.startsWith("/") ? "" : "/"}${path}`;
   };
 
   const formatFechaHora = (fechaStr?: string | null) => {
@@ -1254,20 +1265,17 @@ export const PersonalDetailModal: React.FC<Props> = ({
                         <div>
                           <div className="flex items-center justify-between">
                             <p className="text-xs text-gray-500 dark:text-gray-400">Curso Alturas</p>
-                            {((empleado.certificaciones_sst || empleado.sst)?.certificado_alturas_url ||
-                              empleado.documentos_adjuntos?.find((d) => d.tipo_documento === "CERTIFICADO_ALTURAS")?.archivo_url) && (
-                                <a
-                                  href={getMediaUrl(
-                                    (empleado.certificaciones_sst || empleado.sst)?.certificado_alturas_url ||
-                                    empleado.documentos_adjuntos?.find((d) => d.tipo_documento === "CERTIFICADO_ALTURAS")?.archivo_url
-                                  )}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
+                            {(((empleado.certificaciones_sst || empleado.sst)?.tiene_certificado_alturas ??
+                              !!(empleado.certificaciones_sst || empleado.sst)?.certificado_alturas_url) ||
+                              empleado.documentos_adjuntos?.find((d) => d.tipo_documento === "CERTIFICADO_ALTURAS")?.cargado) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleVerSst("CERTIFICADO_ALTURAS")}
                                   className="inline-flex items-center gap-1 rounded-md bg-brand-50 px-2 py-0.5 text-2xs font-semibold text-brand-600 hover:bg-brand-100 dark:bg-brand-500/15 dark:text-brand-400"
                                 >
                                   <ExternalLink className="h-3 w-3" />
                                   <span>Ver PDF</span>
-                                </a>
+                                </button>
                               )}
                           </div>
                           <p className="text-sm font-semibold text-gray-900 dark:text-white mt-1">
@@ -1284,20 +1292,17 @@ export const PersonalDetailModal: React.FC<Props> = ({
                         <div>
                           <div className="flex items-center justify-between">
                             <p className="text-xs text-gray-500 dark:text-gray-400">Coordinador Alturas</p>
-                            {((empleado.certificaciones_sst || empleado.sst)?.certificado_coordinador_url ||
-                              empleado.documentos_adjuntos?.find((d) => d.tipo_documento === "CERTIFICADO_COORDINADOR" || d.tipo_documento === "COORDINADOR")?.archivo_url) && (
-                                <a
-                                  href={getMediaUrl(
-                                    (empleado.certificaciones_sst || empleado.sst)?.certificado_coordinador_url ||
-                                    empleado.documentos_adjuntos?.find((d) => d.tipo_documento === "CERTIFICADO_COORDINADOR" || d.tipo_documento === "COORDINADOR")?.archivo_url
-                                  )}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
+                            {(((empleado.certificaciones_sst || empleado.sst)?.tiene_certificado_coordinador ??
+                              !!(empleado.certificaciones_sst || empleado.sst)?.certificado_coordinador_url) ||
+                              empleado.documentos_adjuntos?.find((d) => d.tipo_documento === "CERTIFICADO_COORDINADOR" || d.tipo_documento === "COORDINADOR")?.cargado) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleVerSst("CERTIFICADO_COORDINADOR")}
                                   className="inline-flex items-center gap-1 rounded-md bg-brand-50 px-2 py-0.5 text-2xs font-semibold text-brand-600 hover:bg-brand-100 dark:bg-brand-500/15 dark:text-brand-400"
                                 >
                                   <ExternalLink className="h-3 w-3" />
                                   <span>Ver PDF</span>
-                                </a>
+                                </button>
                               )}
                           </div>
                           <p className="text-sm font-semibold text-gray-900 dark:text-white mt-1">
@@ -1334,20 +1339,17 @@ export const PersonalDetailModal: React.FC<Props> = ({
                         <div>
                           <div className="flex items-center justify-between">
                             <p className="text-xs text-gray-500 dark:text-gray-400">Examen Médico Ocupacional</p>
-                            {((empleado.certificaciones_sst || empleado.sst)?.certificado_tecnico_url ||
-                              empleado.documentos_adjuntos?.find((d) => d.tipo_documento === "CERTIFICADO_TECNICO" || d.tipo_documento === "CERTIFICADO_MEDICO")?.archivo_url) && (
-                                <a
-                                  href={getMediaUrl(
-                                    (empleado.certificaciones_sst || empleado.sst)?.certificado_tecnico_url ||
-                                    empleado.documentos_adjuntos?.find((d) => d.tipo_documento === "CERTIFICADO_TECNICO" || d.tipo_documento === "CERTIFICADO_MEDICO")?.archivo_url
-                                  )}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
+                            {(((empleado.certificaciones_sst || empleado.sst)?.tiene_certificado_tecnico ??
+                              !!(empleado.certificaciones_sst || empleado.sst)?.certificado_tecnico_url) ||
+                              empleado.documentos_adjuntos?.find((d) => d.tipo_documento === "CERTIFICADO_TECNICO" || d.tipo_documento === "CERTIFICADO_MEDICO")?.cargado) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleVerSst("CERTIFICADO_TECNICO")}
                                   className="inline-flex items-center gap-1 rounded-md bg-brand-50 px-2 py-0.5 text-2xs font-semibold text-brand-600 hover:bg-brand-100 dark:bg-brand-500/15 dark:text-brand-400"
                                 >
                                   <ExternalLink className="h-3 w-3" />
                                   <span>Ver Soporte</span>
-                                </a>
+                                </button>
                               )}
                           </div>
                           <p className="text-sm font-semibold text-gray-900 dark:text-white mt-1">
@@ -1558,16 +1560,15 @@ export const PersonalDetailModal: React.FC<Props> = ({
                           </div>
                         </div>
 
-                        {licDoc && licDoc.archivo_url ? (
-                          <a
-                            href={getMediaUrl(licDoc.archivo_url)}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                        {licDoc && (licDoc.cargado ?? !!licDoc.archivo_url) ? (
+                          <button
+                            type="button"
+                            onClick={() => handleVerLicencia(Number(licDoc.id))}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
                             <span>Ver Documento</span>
-                          </a>
+                          </button>
                         ) : (
                           <button
                             onClick={() => {

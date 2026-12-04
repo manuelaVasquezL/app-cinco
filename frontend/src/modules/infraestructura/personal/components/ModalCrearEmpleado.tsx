@@ -1112,7 +1112,7 @@ export const ModalCrearEmpleado: React.FC<Props> = ({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                      Fecha Efectiva de Ingreso <span className="text-red-500">*</span>
+                      Fecha de Ingreso <span className="text-red-500">*</span>
                     </label>
                     <DatePicker
                       id="crear_fecha_ingreso"
@@ -1155,7 +1155,7 @@ export const ModalCrearEmpleado: React.FC<Props> = ({
                 {/* Subsección: Liderazgo y Supervisión */}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <SearchableSupervisorSelect
-                    label="Supervisor / Jefe Directo"
+                    label="Supervisor"
                     value={supervisorId}
                     onChange={setSupervisorId}
                     supervisores={supervisores}
@@ -1178,7 +1178,7 @@ export const ModalCrearEmpleado: React.FC<Props> = ({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                      Formador GH / Técnico
+                      Formador
                     </label>
                     <input
                       type="text"
@@ -1310,7 +1310,7 @@ export const ModalCrearEmpleado: React.FC<Props> = ({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                      Celular Corporativo
+                      Línea Corporativa
                     </label>
                     <input
                       type="text"
@@ -1323,7 +1323,7 @@ export const ModalCrearEmpleado: React.FC<Props> = ({
 
                   <div>
                     <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                      Celular Personal
+                      Línea Personal
                     </label>
                     <input
                       type="text"
@@ -1784,7 +1784,7 @@ export const ModalCrearEmpleado: React.FC<Props> = ({
 
                   <div>
                     <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                      Talla Calzado / Botas
+                      Talla Botas
                     </label>
                     <select
                       value={tallaCalzado}
@@ -1923,7 +1923,7 @@ export const ModalCrearEmpleado: React.FC<Props> = ({
 
                   <div>
                     <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                      Modelo / Año Vehículo
+                      Modelo del Vehículo
                     </label>
                     <input
                       type="text"

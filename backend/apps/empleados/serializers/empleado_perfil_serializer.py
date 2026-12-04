@@ -162,12 +162,37 @@ class EmpleadoSeguridadSocialSerializer(serializers.ModelSerializer):
             'afp',
             'esquema_vacunacion',
         ]
+        # El archivo solo se cambia por subir-documento / eliminar_documento, nunca por PATCH.
+        read_only_fields = ['certificado_arl_url']
 
 
 class EmpleadoCertificacionesSSTSerializer(serializers.ModelSerializer):
     estado_alturas = serializers.ReadOnlyField()
     estado_coordinador = serializers.ReadOnlyField()
     estado_tecnico = serializers.ReadOnlyField()
+    tiene_certificado_alturas = serializers.SerializerMethodField()
+    tiene_certificado_coordinador = serializers.SerializerMethodField()
+    tiene_certificado_tecnico = serializers.SerializerMethodField()
+
+    def get_tiene_certificado_alturas(self, obj):
+        return bool(obj.certificado_alturas_url)
+
+    def get_tiene_certificado_coordinador(self, obj):
+        return bool(obj.certificado_coordinador_url)
+
+    def get_tiene_certificado_tecnico(self, obj):
+        return bool(obj.certificado_tecnico_url)
+
+    def to_representation(self, instance):
+        ret = super().to_representation(instance)
+        # Ocultar URLs físicas sin permiso; usar tiene_certificado_* + documento-sst protegido.
+        from apps.empleados.permissions import PuedeVerDocumentosSst
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if not PuedeVerDocumentosSst.tiene_acceso(user):
+            for campo in ('certificado_alturas_url', 'certificado_coordinador_url', 'certificado_tecnico_url'):
+                ret[campo] = None
+        return ret
 
     def to_internal_value(self, data):
         data = data.copy() if hasattr(data, 'copy') else dict(data)
@@ -193,7 +218,12 @@ class EmpleadoCertificacionesSSTSerializer(serializers.ModelSerializer):
             'certificado_tecnico_url',
             'vencimiento_tecnico',
             'estado_tecnico',
+            'tiene_certificado_alturas',
+            'tiene_certificado_coordinador',
+            'tiene_certificado_tecnico',
         ]
+        # Las URLs de archivo son read-only; el cambio va por subir-documento / eliminar_documento.
+        read_only_fields = ['certificado_alturas_url', 'certificado_coordinador_url', 'certificado_tecnico_url']
 
 
 class EmpleadoDotacionActivosSerializer(serializers.ModelSerializer):
@@ -225,6 +255,22 @@ class EmpleadoDotacionActivosSerializer(serializers.ModelSerializer):
 
 class EmpleadoDotacionComprobanteSerializer(serializers.ModelSerializer):
     subido_por_nombre = serializers.SerializerMethodField()
+    tiene_archivo = serializers.SerializerMethodField()
+
+    def get_tiene_archivo(self, obj):
+        return bool(obj.archivo_url)
+
+    def to_representation(self, instance):
+        ret = super().to_representation(instance)
+        # Enmascarar archivo_url solo en lectura (GET) sin permiso empleados.ver_documentos_sst
+        # En POST/PUT/PATCH el uploader necesita la URL en la respuesta
+        request = self.context.get('request')
+        if request and request.method in ('GET', 'HEAD'):
+            from apps.empleados.permissions import PuedeVerDocumentosSst
+            user = getattr(request, 'user', None)
+            if not PuedeVerDocumentosSst.tiene_acceso(user):
+                ret['archivo_url'] = None
+        return ret
 
     class Meta:
         model = EmpleadoDotacionComprobante
@@ -236,7 +282,9 @@ class EmpleadoDotacionComprobanteSerializer(serializers.ModelSerializer):
             'subido_por',
             'subido_por_nombre',
             'created_at',
+            'tiene_archivo',
         ]
+        read_only_fields = ['archivo_url']
 
     def get_subido_por_nombre(self, obj):
         if not obj.subido_por:
@@ -310,6 +358,7 @@ class EmpleadoDocumentoAdjuntoSerializer(serializers.ModelSerializer):
             'tiene_permiso',
             'cargado',
         ]
+        read_only_fields = ['archivo_url']
 
     def _es_documento_sensible(self, instance):
         tipo = (instance.tipo_documento or '').upper()

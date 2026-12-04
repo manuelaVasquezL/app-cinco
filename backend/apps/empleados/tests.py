@@ -25,7 +25,7 @@ class BaseEmpleadoTestCase(TestCase):
 
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.request import Request
-from rest_framework.test import APIRequestFactory
+from rest_framework.test import APIClient, APIRequestFactory
 
 from apps.empleados.services.empleado_service import EmpleadoService
 from apps.empleados.views.empleado_view import EmpleadoViewSet
@@ -486,6 +486,81 @@ class EmpleadoViewSetTests(BaseEmpleadoTestCase):
         self.assertEqual(res_bad.status_code, 400)
 
 
+class EmpleadoViewSetReadOnlyTests(BaseEmpleadoTestCase):
+    """El endpoint legacy /empleados/empleados/ queda cerrado a escritura."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.client.force_authenticate(user=MagicMock(is_authenticated=True, is_superuser=True))
+
+    def test_escrituras_crud_legacy_retornan_405(self):
+        cases = (
+            ("post", "/empleados/empleados/", {"cedula": "123"}),
+            ("put", "/empleados/empleados/1/", {"cedula": "123"}),
+            ("patch", "/empleados/empleados/1/", {"cedula": "123"}),
+            ("delete", "/empleados/empleados/1/", None),
+        )
+
+        for method, url, payload in cases:
+            with self.subTest(method=method):
+                if payload is None:
+                    response = getattr(self.client, method)(url)
+                else:
+                    response = getattr(self.client, method)(url, payload, format="json")
+                self.assertEqual(response.status_code, 405)
+
+    @patch("apps.empleados.views.empleado_view.EmpleadoService.listar", return_value=[])
+    def test_listado_get_retorna_200(self, _listar):
+        response = self.client.get("/empleados/empleados/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, [])
+
+    @patch.object(EmpleadoViewSet, "get_object")
+    def test_detalle_get_retorna_200(self, get_object):
+        from types import SimpleNamespace
+
+        get_object.return_value = SimpleNamespace(
+            id=1,
+            cedula="123",
+            nombre="ANA",
+            apellido="PEREZ",
+            area="OPERACIONES",
+            carpeta="MANTENIMIENTO",
+            cargo="TECNICA",
+            movil="3001234567",
+            supervisor="CARLOS",
+            estado="ACTIVO",
+            link_foto="",
+        )
+
+        response = self.client.get("/empleados/empleados/1/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["cedula"], "123")
+
+    @patch("apps.empleados.views.empleado_view.EmpleadoService.generar_certificado_laboral")
+    @patch.object(EmpleadoViewSet, "get_object")
+    def test_certificado_laboral_get_retorna_200(self, get_object, generar_certificado):
+        from types import SimpleNamespace
+
+        get_object.return_value = SimpleNamespace(id=1)
+        generar_certificado.return_value = {
+            "filename": "certificado_laboral_123.pdf",
+            "content": b"%PDF-1.4",
+            "context": {"cedula": "123"},
+        }
+
+        response = self.client.get(
+            "/empleados/empleados/1/certificado-laboral/",
+            {"document_type": "CC"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertEqual(response.content, b"%PDF-1.4")
+
+
 class EmpleadoContactoPerfilUpdateTests(BaseEmpleadoTestCase):
     def test_actualizar_contacto_con_campos_completos_y_auditoria(self):
         from rest_framework.test import APIRequestFactory
@@ -562,7 +637,8 @@ class EmpleadoCertificacionesSSTTests(BaseEmpleadoTestCase):
         import uuid
         User = get_user_model()
         uid = uuid.uuid4().hex[:8]
-        self.user = User.objects.create_user(username=f'usr_sst_{uid}', email=f'sst_{uid}@cinco.com', password='pwd')
+        # is_superuser: aísla esta prueba de SST del gating `editar_certificado_arl` del módulo.
+        self.user = User.objects.create_user(username=f'usr_sst_{uid}', email=f'sst_{uid}@cinco.com', password='pwd', is_superuser=True)
         self.perfil = EmpleadoPerfil.objects.create(
             user=self.user,
             numero_documento=f'88{uid[:7]}',
@@ -602,9 +678,10 @@ class EmpleadoCertificacionesSSTTests(BaseEmpleadoTestCase):
         self.assertEqual(sst.permiso_trabajo, 'AUTORIZADO ALTURAS')
         self.assertEqual(str(sst.vencimiento_alturas), '2027-12-31')
         self.assertEqual(str(sst.vencimiento_tecnico), '2026-11-15')
-        self.assertEqual(sst.certificado_alturas_url, '/media/documentos_empleados/test_alturas.pdf')
-        self.assertEqual(sst.certificado_tecnico_url, '/media/documentos_empleados/test_medico.pdf')
         self.assertEqual(sst.estado_alturas, 'VIGENTE')
+        # certificado_*_url son read-only: un PATCH NO puede setearlos (no wipe por full-PATCH).
+        self.assertNotEqual(sst.certificado_alturas_url, '/media/documentos_empleados/test_alturas.pdf')
+        self.assertNotEqual(sst.certificado_tecnico_url, '/media/documentos_empleados/test_medico.pdf')
 
         # Verificar log de auditoría
         log = EmpleadoAuditoriaLog.objects.filter(
@@ -614,6 +691,51 @@ class EmpleadoCertificacionesSSTTests(BaseEmpleadoTestCase):
         ).first()
         self.assertIsNotNone(log)
         self.assertEqual(log.usuario, self.user)
+
+    def test_roundtrip_get_sin_permiso_patch_no_borra_archivo(self):
+        """GET sin permiso -> PATCH con mismo payload -> el archivo sigue en BD y en disco."""
+        import os
+        from rest_framework.test import APIRequestFactory
+        from apps.empleados.serializers.empleado_perfil_serializer import EmpleadoPerfilDetailSerializer
+        from apps.empleados.models import EmpleadoCertificacionesSST
+        from django.conf import settings
+
+        sub = os.path.join(settings.MEDIA_ROOT, 'infraestructura', 'alturas')
+        os.makedirs(sub, exist_ok=True)
+        archivo = os.path.join(sub, 'roundtrip_alturas.pdf')
+        with open(archivo, 'w') as f:
+            f.write('%PDF-1.4 test')
+        try:
+            ruta_url = '/media/infraestructura/alturas/roundtrip_alturas.pdf'
+            sst, _ = EmpleadoCertificacionesSST.objects.get_or_create(
+                empleado=self.perfil, defaults={'certificado_alturas_url': ruta_url}
+            )
+            sst.certificado_alturas_url = ruta_url
+            sst.save()
+
+            # Usuario SIN permiso de ver documentos sensibles
+            http_request = APIRequestFactory().patch('/', {})
+            http_request.user = self.user
+            ctx = {'request': http_request}
+
+            get_ser = EmpleadoPerfilDetailSerializer(instance=self.perfil, context=ctx)
+            payload_sst = dict(get_ser.data.get('certificaciones_sst') or {})
+
+            patch_ser = EmpleadoPerfilDetailSerializer(
+                instance=self.perfil,
+                data={'certificaciones_sst': payload_sst},
+                partial=True,
+                context=ctx,
+            )
+            self.assertTrue(patch_ser.is_valid(), patch_ser.errors)
+            patch_ser.save()
+
+            sst.refresh_from_db()
+            self.assertEqual(sst.certificado_alturas_url, ruta_url)
+            self.assertTrue(os.path.exists(archivo))
+        finally:
+            if os.path.exists(archivo):
+                os.remove(archivo)
 
     def test_subir_y_eliminar_documento_sst(self):
         from rest_framework.test import APIRequestFactory, force_authenticate
@@ -783,7 +905,8 @@ class EmpleadoMovilidadTests(BaseEmpleadoTestCase):
 
         User = get_user_model()
         uid = uuid.uuid4().hex[:8]
-        user = User.objects.create_user(username=f'usr_mov_{uid}', email=f'mov_{uid}@cinco.com', password='pwd')
+        # is_superuser: aísla esta prueba de movilidad del gating `asignar_placa`.
+        user = User.objects.create_user(username=f'usr_mov_{uid}', email=f'mov_{uid}@cinco.com', password='pwd', is_superuser=True)
         perfil = EmpleadoPerfil.objects.create(
             user=user,
             numero_documento=f'66{uid[:7]}',
@@ -839,7 +962,8 @@ class EmpleadoMovilidadTests(BaseEmpleadoTestCase):
         User = get_user_model()
         uid1 = uuid.uuid4().hex[:8]
         uid2 = uuid.uuid4().hex[:8]
-        user1 = User.objects.create_user(username=f'usr_exc_{uid1}', email=f'exc_{uid1}@cinco.com', password='pwd')
+        # is_superuser: aísla la prueba de exclusividad de placa del gating `asignar_placa`.
+        user1 = User.objects.create_user(username=f'usr_exc_{uid1}', email=f'exc_{uid1}@cinco.com', password='pwd', is_superuser=True)
         user2 = User.objects.create_user(username=f'usr_exc_{uid2}', email=f'exc_{uid2}@cinco.com', password='pwd')
         p1 = EmpleadoPerfil.objects.create(user=user1, numero_documento=f'55{uid1[:7]}', nombres='EMP1', apellidos='UNO')
         p2 = EmpleadoPerfil.objects.create(user=user2, numero_documento=f'55{uid2[:7]}', nombres='EMP2', apellidos='DOS')
@@ -2049,6 +2173,8 @@ class EmpleadoComprobantesDotacionTests(BaseEmpleadoTestCase):
         )
 
         client = APIClient()
+        # is_superuser: aísla esta prueba de conciliación del gating `importar_conciliacion`.
+        self.user.is_superuser = True
         client.force_authenticate(user=self.user)
 
         from datetime import date
@@ -2131,6 +2257,8 @@ class EmpleadoComprobantesDotacionTests(BaseEmpleadoTestCase):
         self.perfil.save()
 
         client = APIClient()
+        # is_superuser: aísla esta prueba de conciliación del gating `importar_conciliacion`.
+        self.user.is_superuser = True
         client.force_authenticate(user=self.user)
 
         csv_content = (
@@ -3429,6 +3557,7 @@ class PermisosInfraestructuraTests(TestCase):
         user.is_authenticated = True
         user.is_superuser = superuser
         user.has_perm.side_effect = lambda codigo: codigo in permisos
+        user.empleado_perfil = None
         return user
 
     def test_superuser_tiene_acceso_a_todos_los_permisos(self):
@@ -3474,18 +3603,52 @@ class PermisosInfraestructuraTests(TestCase):
             self.assertFalse(clase.tiene_acceso(self._usuario()))
 
     def test_ver_arl_abac_jefe_activo(self):
+        """ABAC `permiso_jefe()`: se evalúa al SOLICITANTE, no al perfil objetivo."""
         from apps.empleados.permissions import PuedeVerCertificadoArl
 
-        perfil = MagicMock()
-        perfil.estado = 'ACTIVO'
-        perfil.laboral.cargo = 'JEFE DE OPERACIONES'
-        self.assertTrue(PuedeVerCertificadoArl.tiene_acceso(self._usuario(), perfil))
+        # Solicitante Jefe activo + target técnico (no Jefe): debe pasar.
+        solicitante = self._usuario()
+        solicitante.empleado_perfil = MagicMock(
+            estado='ACTIVO', numero_documento='111', laboral=MagicMock(cargo='JEFE DE OPERACIONES', area='X', carpeta='Y')
+        )
+        target_tecnico = MagicMock(estado='ACTIVO', laboral=MagicMock(cargo='TECNICO FIBRA'))
+        self.assertTrue(PuedeVerCertificadoArl.tiene_acceso(solicitante, target_tecnico))
 
-        perfil.estado = 'INACTIVO'
-        self.assertFalse(PuedeVerCertificadoArl.tiene_acceso(self._usuario(), perfil))
+        # Solicitante sin perfil: no pasa.
+        self.assertFalse(PuedeVerCertificadoArl.tiene_acceso(self._usuario(), target_tecnico))
 
-        perfil.laboral = None
-        self.assertFalse(PuedeVerCertificadoArl.tiene_acceso(self._usuario(), perfil))
+        # Brecha corregida: usuario común + target Jefe -> NO pasa.
+        target_jefe = MagicMock(estado='ACTIVO', laboral=MagicMock(cargo='JEFE DE OPERACIONES'))
+        self.assertFalse(PuedeVerCertificadoArl.tiene_acceso(self._usuario(), target_jefe))
+
+        # Solicitante Jefe pero INACTIVO: no pasa.
+        solicitante.empleado_perfil.estado = 'INACTIVO'
+        self.assertFalse(PuedeVerCertificadoArl.tiene_acceso(solicitante, target_tecnico))
+
+        # Solicitante Jefe activo sin información laboral: no pasa.
+        solicitante.empleado_perfil.estado = 'ACTIVO'
+        solicitante.empleado_perfil.laboral = None
+        self.assertFalse(PuedeVerCertificadoArl.tiene_acceso(solicitante, target_tecnico))
+
+    def test_ver_arl_abac_match_amplio_legacy(self):
+        """Legacy `permiso_jefe()`: DIRECTOR, GEREN, TI+PROGRAMACION. Sin cédula quemada en código."""
+        from apps.empleados.permissions import PuedeVerCertificadoArl
+
+        target = MagicMock(estado='ACTIVO', laboral=MagicMock(cargo='TECNICO'))
+
+        def jefe(cargo='X', area='X', carpeta='X', cedula='999', estado='ACTIVO'):
+            u = self._usuario()
+            u.empleado_perfil = MagicMock(
+                estado=estado, numero_documento=cedula, laboral=MagicMock(cargo=cargo, area=area, carpeta=carpeta)
+            )
+            return u
+
+        self.assertTrue(PuedeVerCertificadoArl.tiene_acceso(jefe(cargo='DIRECTOR DE AREA'), target))
+        self.assertTrue(PuedeVerCertificadoArl.tiene_acceso(jefe(cargo='GERENTE GENERAL'), target))
+        self.assertTrue(PuedeVerCertificadoArl.tiene_acceso(jefe(area='DEPARTAMENTO TI', carpeta='PROGRAMACION'), target))
+        # Cédula concreta SIN permiso explícito ni cargo Jefe: ya NO pasa (no hay ID quemado).
+        self.assertFalse(PuedeVerCertificadoArl.tiene_acceso(jefe(cedula='1093215962', cargo='TECNICO'), target))
+        self.assertFalse(PuedeVerCertificadoArl.tiene_acceso(jefe(cargo='TECNICO'), target))
 
     def test_patch_repite_arl_y_placa_sin_cambio_no_requiere_permiso(self):
         """Regresión: el modal envía todas las secciones aunque no se editaron."""

@@ -51,17 +51,6 @@ class PuedeVerDocumentoIdentidad(BasePermission):
         return self.tiene_acceso(request.user, perfil)
 
 
-class PuedeAprobarTraslado(BasePermission):
-    """
-    Permiso exclusivo para aprobar o rechazar solicitudes de traslado (Gestión Humana).
-    """
-    message = "No tienes autorización para aprobar o rechazar traslados de personal."
-
-    def has_permission(self, request, view) -> bool:
-        user = getattr(request, 'user', None)
-        return bool(user and (user.is_superuser or user.has_perm(EmpleadosPermisos.APROBAR_TRASLADO)))
-
-
 class PuedeImportarConciliacion(BasePermission):
     """
     Permiso para cargar e importar archivos de conciliación SIIGO / SSFF.
@@ -93,30 +82,51 @@ class PuedeVerCertificadoArl(_PermisoSemantico):
     Visualización de certificados ARL:
     - Superusuarios.
     - Usuarios con 'empleados.ver_certificado_arl'.
-    - Jefes activos (ABAC por cargo, sin grupo artificial).
+    - Jefes activos (ABAC por cargo sobre el SOLICITANTE, sin grupo artificial),
+      replicando legacy `permiso_jefe()`.
     """
     codigo = EmpleadosPermisos.VER_CERTIFICADO_ARL
     message = "No tienes autorización para consultar certificados de ARL."
 
     @classmethod
     def tiene_acceso(cls, user, perfil_objetivo=None) -> bool:
+        # 1. Superusuario o permiso explícito 'empleados.ver_certificado_arl'.
         if super().tiene_acceso(user):
             return True
 
-        if not perfil_objetivo:
+        # 2. ABAC legacy `permiso_jefe()`:
+        #    se evalúa al SOLICITANTE (user.empleado_perfil), NUNCA al perfil objetivo.
+        perfil_solicitante = getattr(user, 'empleado_perfil', None)
+        if not perfil_solicitante:
             return False
 
-        # ABAC legacy: solo cargo Jefe, con información laboral y colaborador activo.
-        if getattr(perfil_objetivo, 'estado', None) != 'ACTIVO':
+        # El legacy exige que el SOLICITANTE esté activo.
+        if getattr(perfil_solicitante, 'estado', None) != 'ACTIVO':
             return False
-        laboral = getattr(perfil_objetivo, 'laboral', None)
+
+        laboral = getattr(perfil_solicitante, 'laboral', None)
+        if not laboral:
+            return False
+
         cargo = (getattr(laboral, 'cargo', None) or '').upper()
-        return 'JEFE' in cargo
+        area = (getattr(laboral, 'area', None) or '').upper()
+        carpeta = (getattr(laboral, 'carpeta', None) or '').upper()
+
+        # No se quema ninguna cédula en código. Para dar acceso a una persona concreta
+        # sin cargo Jefe, otorgar 'empleados.ver_certificado_arl' en BD (user_permissions/grupo)
+        # o usar is_superuser. `estado == 'ACTIVO'` ya revoca el acceso si la persona sale.
+        es_jefe = (
+            'JEFE' in cargo
+            or 'DIRECTOR' in cargo
+            or 'GEREN' in cargo  # GERENTE / GERENCIA
+            or ('DEPARTAMENTO TI' in area and 'PROGRAMACION' in carpeta)
+        )
+        return bool(es_jefe)
 
     def has_permission(self, request, view) -> bool:
         if not request.user or not request.user.is_authenticated:
             return False
-        # La regla por cargo se resuelve en has_object_permission contra el perfil objetivo.
+        # La regla por cargo se resuelve en has_object_permission contra el solicitante.
         return True
 
     def has_object_permission(self, request, view, obj) -> bool:
@@ -128,6 +138,17 @@ class PuedeEditarCertificadoArl(_PermisoSemantico):
     """Carga, reemplazo y eliminación del certificado de ARL."""
     codigo = EmpleadosPermisos.EDITAR_CERTIFICADO_ARL
     message = "No tienes autorización para modificar certificados de ARL."
+
+
+class PuedeVerDocumentosSst(_PermisoSemantico):
+    """
+    Visualización segura de documentos (documento seguro genérico):
+    certificados SST (alturas/coordinador/técnico), licencias, comprobantes de dotación
+    y documentos adjuntos no sensibles. `is_superuser` bypass.
+    Nota: los documentos de identidad (cédula) usan `PuedeVerDocumentoIdentidad` y ARL usa `PuedeVerCertificadoArl`.
+    """
+    codigo = EmpleadosPermisos.VER_DOCUMENTOS_SST
+    message = "No tienes autorización para consultar este documento."
 
 
 class PuedeDesactivarEmpleado(_PermisoSemantico):

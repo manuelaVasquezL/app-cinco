@@ -20,7 +20,7 @@ import {
   EmpleadoPerfilCompleto,
   DotacionActaItem,
 } from "@/types/empleado";
-import { personalService } from "../services/personalService";
+import { getDocumentoErrorMessage, personalService } from "../services/personalService";
 import { usePersonalStore } from "../store/usePersonalStore";
 
 interface Props {
@@ -29,13 +29,6 @@ interface Props {
   onClose: () => void;
   onSuccess?: () => void;
 }
-
-const resolveActaUrl = (url?: string | null): string => {
-  if (!url) return "";
-  if (url.startsWith("http://") || url.startsWith("https://")) return url;
-  const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-  return `${base.replace(/\/$/, "")}${url.startsWith("/") ? "" : "/"}${url}`;
-};
 
 const toDateOrUndefined = (value?: string | null): Date | undefined => {
   if (!value) return undefined;
@@ -68,12 +61,13 @@ export const ModalDotacion: React.FC<Props> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const empleadoId = empleado?.id;
 
   const cargarActas = useCallback(async () => {
-    if (!empleado?.id) return;
+    if (!empleadoId) return;
     setIsLoading(true);
     try {
-      const data = await personalService.getDotacionIntegral(empleado.id);
+      const data = await personalService.getDotacionIntegral(empleadoId);
       setActas(data.actas_comprobantes || []);
     } catch (err) {
       console.error("Error al cargar historial de dotación:", err);
@@ -81,13 +75,13 @@ export const ModalDotacion: React.FC<Props> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [empleado?.id]);
+  }, [empleadoId]);
 
   useEffect(() => {
-    if (isOpen && empleado?.id) {
+    if (isOpen && empleadoId) {
       cargarActas();
     }
-  }, [isOpen, empleado?.id, cargarActas]);
+  }, [isOpen, empleadoId, cargarActas]);
 
   if (!isOpen) return null;
 
@@ -428,15 +422,22 @@ export const ModalDotacion: React.FC<Props> = ({
                       <div className="mt-3 pt-2 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[10px] text-gray-400">
                         <span>F. Edición: {acta.created_at || "-"}</span>
                         {acta.archivo_url ? (
-                          <a
-                            href={resolveActaUrl(acta.archivo_url)}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const blobUrl = await personalService.verDocumentoDotacion(empleado.id, acta.comprobante_id);
+                                window.open(blobUrl, "_blank", "noopener,noreferrer");
+                              } catch (err: any) {
+                                console.error("Error al abrir acta de dotación:", err);
+                                toast.error(getDocumentoErrorMessage(err, "No se pudo abrir el acta."));
+                              }
+                            }}
                             className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 hover:underline"
                           >
                             <span>Ver Acta</span>
                             <ExternalLink className="h-3 w-3" />
-                          </a>
+                          </button>
                         ) : (
                           <span>Sin archivo</span>
                         )}

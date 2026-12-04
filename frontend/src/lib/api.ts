@@ -159,12 +159,15 @@ csrfApi.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    if (error.response?.data instanceof Blob && error.response.data.type === "application/json") {
-      try {
-        const text = await error.response.data.text();
-        error.response.data = JSON.parse(text);
-      } catch (e) {
-        // Silently ignore parsing failure
+    if (error.response?.data instanceof Blob) {
+      const blobType = (error.response.data.type || "").toLowerCase();
+      if (blobType.includes("json")) {
+        try {
+          const text = await error.response.data.text();
+          error.response.data = JSON.parse(text);
+        } catch (e) {
+          // Silently ignore parsing failure
+        }
       }
     }
 

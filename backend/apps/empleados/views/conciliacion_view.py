@@ -5,9 +5,11 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.permissions import IsAuthenticated
 from django.core.exceptions import ValidationError
 
 from apps.empleados.models import EmpleadoSSFF, EmpleadoSIIGO
+from apps.empleados.permissions import PuedeImportarConciliacion
 from apps.empleados.serializers.conciliacion_serializer import (
     EmpleadoSSFFSerializer,
     EmpleadoSIIGOSerializer,
@@ -68,8 +70,10 @@ class SSFFListView(APIView):
 class SSFFImportView(APIView):
     """
     Endpoint para procesar la subida del reporte CSV de SAP SuccessFactors.
+    Requiere permiso 'empleados.importar_conciliacion' (PuedeImportarConciliacion) o superusuario.
     """
     parser_classes = [MultiPartParser, FormParser]
+    permission_classes = [IsAuthenticated, PuedeImportarConciliacion]
 
     def post(self, request):
         file_obj = (
@@ -136,8 +140,10 @@ class SIIGOListView(APIView):
 class SIIGOImportView(APIView):
     """
     Endpoint para procesar la subida del reporte CSV de SIIGO.
+    Requiere permiso 'empleados.importar_conciliacion' (PuedeImportarConciliacion) o superusuario.
     """
     parser_classes = [MultiPartParser, FormParser]
+    permission_classes = [IsAuthenticated, PuedeImportarConciliacion]
 
     def post(self, request):
         file_obj = (

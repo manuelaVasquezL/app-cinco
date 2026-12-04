@@ -59,6 +59,27 @@ export interface SupervisorOption {
   movil?: string;
 }
 
+/**
+ * Extrae el mensaje real de un error de descarga/visualización de documentos.
+ * El interceptor global puede rechazar un objeto clasificado sin `response`,
+ * por lo que también se usa `message` como respaldo.
+ */
+export const getDocumentoErrorMessage = (error: any, fallback: string): string => {
+  const data = error?.response?.data;
+  if (data && typeof data === "object") {
+    if (typeof data.error === "string" && data.error) return data.error;
+    if (typeof data.detail === "string" && data.detail) return data.detail;
+  }
+  if (
+    typeof error?.message === "string" &&
+    error.message &&
+    !error.message.startsWith("Request failed with status code")
+  ) {
+    return error.message;
+  }
+  return fallback;
+};
+
 export const personalService = {
   /**
    * Obtiene la lista de perfiles de empleados con filtros y búsqueda.
@@ -256,6 +277,30 @@ export const personalService = {
    */
   async verDocumentoArl(id: number): Promise<string> {
     const response = await api.get(`/empleados/perfiles/${id}/documento-arl/`, {
+      responseType: 'blob',
+    });
+    return URL.createObjectURL(response.data);
+  },
+
+  /** Certificado SST protegido (alturas/coordinador/tecnico). URL Blob segura. */
+  async verDocumentoSst(id: number, tipo: string): Promise<string> {
+    const response = await api.get(`/empleados/perfiles/${id}/documento-sst/${tipo}/`, {
+      responseType: 'blob',
+    });
+    return URL.createObjectURL(response.data);
+  },
+
+  /** Comprobante de dotación protegido. URL Blob segura. */
+  async verDocumentoDotacion(id: number, comprobanteId: number): Promise<string> {
+    const response = await api.get(`/empleados/perfiles/${id}/documento-dotacion/${comprobanteId}/`, {
+      responseType: 'blob',
+    });
+    return URL.createObjectURL(response.data);
+  },
+
+  /** Documento adjunto protegido. URL Blob segura. */
+  async verDocumentoAdjunto(id: number, docId: number): Promise<string> {
+    const response = await api.get(`/empleados/perfiles/${id}/documento-adjunto/${docId}/`, {
       responseType: 'blob',
     });
     return URL.createObjectURL(response.data);

@@ -6,7 +6,7 @@ import { X, Save, Loader2, Mail, Shield, Shirt, MapPin, User, FileText, Upload, 
 import DatePicker from "@/components/form/date-picker";
 import { toast } from "sonner";
 import { EmpleadoPerfilCompleto, EmpleadoDocumentoAdjunto, AreasCarpetasResponse } from "@/types/empleado";
-import { personalService } from "../services/personalService";
+import { getDocumentoErrorMessage, personalService } from "../services/personalService";
 import { usePersonalStore } from "../store/usePersonalStore";
 import { usePermissions } from "@/hooks/usePermissions";
 import { SearchableSupervisorSelect } from "./SearchableSupervisorSelect";
@@ -361,13 +361,6 @@ export const ModalEditarPerfil: React.FC<Props> = ({
     licenciaDoc?.archivo_url || null
   );
 
-  const getMediaUrl = (path?: string | null) => {
-    if (!path) return "";
-    if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("blob:")) return path;
-    const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-    return `${base.replace(/\/$/, "")}${path.startsWith("/") ? "" : "/"}${path}`;
-  };
-
   const getDocumentoFilename = (
     doc?: EmpleadoDocumentoAdjunto | null,
     pendingFile?: File | null
@@ -434,8 +427,46 @@ export const ModalEditarPerfil: React.FC<Props> = ({
       window.open(url, "_blank");
     } catch (error: any) {
       toast.error(
-        error?.response?.data?.error || "No tienes autorización para consultar el certificado de ARL."
+        getDocumentoErrorMessage(error, "No se pudo abrir el certificado de ARL.")
       );
+    }
+  };
+
+  const handleVerSst = async (tipo: string) => {
+    try {
+      const url = await personalService.verDocumentoSst(empleado.id, tipo);
+      window.open(url, "_blank");
+    } catch (error: any) {
+      toast.error(getDocumentoErrorMessage(error, "No se pudo abrir el documento."));
+    }
+  };
+
+  const handleVerCedula = async (lado: "frontal" | "posterior") => {
+    const preview = lado === "frontal"
+      ? pendingPreviews["CEDULA_FRONTAL"]
+      : pendingPreviews["CEDULA_POSTERIOR"];
+    if (preview) {
+      window.open(preview, "_blank");
+      return;
+    }
+    try {
+      const url = await personalService.verDocumentoCedula(empleado.id, lado);
+      window.open(url, "_blank");
+    } catch (error: any) {
+      toast.error(getDocumentoErrorMessage(error, "No se pudo abrir el documento."));
+    }
+  };
+
+  const handleVerLicencia = async () => {
+    if (!licenciaDoc?.id) {
+      toast.error("No se encontró el documento de licencia.");
+      return;
+    }
+    try {
+      const url = await personalService.verDocumentoAdjunto(empleado.id, licenciaDoc.id);
+      window.open(url, "_blank");
+    } catch (error: any) {
+      toast.error(getDocumentoErrorMessage(error, "No se pudo abrir el documento."));
     }
   };
 
@@ -1610,19 +1641,15 @@ export const ModalEditarPerfil: React.FC<Props> = ({
                               </>
                             ) : isFrontalActive ? (
                               <>
-                                <a
-                                  href={
-                                    pendingPreviews["CEDULA_FRONTAL"] ||
-                                    (cedulaFrontal ? getMediaUrl(cedulaFrontal.archivo_url) : "#")
-                                  }
-                                  target="_blank"
-                                  rel="noopener noreferrer"
+                                <button
+                                  type="button"
+                                  onClick={() => handleVerCedula("frontal")}
                                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-2.5 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
                                   title="Ver archivo"
                                 >
                                   <ExternalLink className="h-3.5 w-3.5" />
                                   <span>Ver</span>
-                                </a>
+                                </button>
 
                                 <button
                                   type="button"
@@ -1723,19 +1750,15 @@ export const ModalEditarPerfil: React.FC<Props> = ({
                               </>
                             ) : isPosteriorActive ? (
                               <>
-                                <a
-                                  href={
-                                    pendingPreviews["CEDULA_POSTERIOR"] ||
-                                    (cedulaPosterior ? getMediaUrl(cedulaPosterior.archivo_url) : "#")
-                                  }
-                                  target="_blank"
-                                  rel="noopener noreferrer"
+                                <button
+                                  type="button"
+                                  onClick={() => handleVerCedula("posterior")}
                                   className="inline-flex h-8 items-center gap-1 rounded-lg border border-gray-300 bg-white px-2.5 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
                                   title="Ver archivo"
                                 >
                                   <ExternalLink className="h-3.5 w-3.5" />
                                   <span>Ver</span>
-                                </a>
+                                </button>
 
                                 <button
                                   type="button"
@@ -2094,15 +2117,14 @@ export const ModalEditarPerfil: React.FC<Props> = ({
                             </button>
                           ) : certificadoAlturasUrl ? (
                             <>
-                              <a
-                                href={getMediaUrl(certificadoAlturasUrl)}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                              <button
+                                type="button"
+                                onClick={() => handleVerSst("CERTIFICADO_ALTURAS")}
                                 className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-200 bg-gray-50 px-2 text-2xs font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-650 dark:bg-gray-700 dark:text-gray-200 whitespace-nowrap"
                               >
                                 <ExternalLink className="h-3 w-3" />
                                 <span>Ver</span>
-                              </a>
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => handleMarkForDeletion("CERTIFICADO_ALTURAS")}
@@ -2212,15 +2234,14 @@ export const ModalEditarPerfil: React.FC<Props> = ({
                             </button>
                           ) : certificadoCoordinadorUrl ? (
                             <>
-                              <a
-                                href={getMediaUrl(certificadoCoordinadorUrl)}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                              <button
+                                type="button"
+                                onClick={() => handleVerSst("CERTIFICADO_COORDINADOR")}
                                 className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-200 bg-gray-50 px-2 text-2xs font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-650 dark:bg-gray-700 dark:text-gray-200 whitespace-nowrap"
                               >
                                 <ExternalLink className="h-3 w-3" />
                                 <span>Ver</span>
-                              </a>
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => handleMarkForDeletion("CERTIFICADO_COORDINADOR")}
@@ -2330,15 +2351,14 @@ export const ModalEditarPerfil: React.FC<Props> = ({
                             </button>
                           ) : certificadoTecnicoUrl ? (
                             <>
-                              <a
-                                href={getMediaUrl(certificadoTecnicoUrl)}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                              <button
+                                type="button"
+                                onClick={() => handleVerSst("CERTIFICADO_TECNICO")}
                                 className="inline-flex h-7 items-center gap-1 rounded-md border border-gray-200 bg-gray-50 px-2 text-2xs font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-650 dark:bg-gray-700 dark:text-gray-200 whitespace-nowrap"
                               >
                                 <ExternalLink className="h-3 w-3" />
                                 <span>Ver</span>
-                              </a>
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => handleMarkForDeletion("CERTIFICADO_TECNICO")}
@@ -2804,16 +2824,15 @@ export const ModalEditarPerfil: React.FC<Props> = ({
                       </button>
                     ) : licenciaUrl ? (
                       <>
-                        <a
-                          href={getMediaUrl(licenciaUrl)}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                        <button
+                          type="button"
+                          onClick={handleVerLicencia}
                           className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-2.5 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
                           title="Ver archivo"
                         >
                           <ExternalLink className="h-3.5 w-3.5" />
                           <span>Ver</span>
-                        </a>
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleMarkForDeletion("LICENCIA_CONDUCCION")}

@@ -144,6 +144,9 @@ export interface EmpleadoCertificacionesSST {
   certificado_tecnico_url?: string | null;
   vencimiento_tecnico?: string | null;
   estado_tecnico?: string | null;
+  tiene_certificado_alturas?: boolean;
+  tiene_certificado_coordinador?: boolean;
+  tiene_certificado_tecnico?: boolean;
   curso_alturas_nivel?: string | null;
   curso_alturas_fecha_vence?: string | null;
   espacios_confinados_nivel?: string | null;

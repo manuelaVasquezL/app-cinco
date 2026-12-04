@@ -39,10 +39,12 @@ urlpatterns = [
 from django.conf import settings
 from django.conf.urls.static import static
 from django.urls import re_path
-from django.views.static import serve
+from apps.common.media_views import serve_media
 
+# DEFAULT-DENY: `/media` ya no usa django.views.static.serve público.
+# Solo prefijos públicos; lo sensible va por endpoints protegidos.
 urlpatterns += [
-    re_path(r'^media/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT}),
+    re_path(r'^media/(?P<path>.*)$', serve_media, {'document_root': settings.MEDIA_ROOT}),
 ]
 if settings.DEBUG:
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
